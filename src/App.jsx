@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useId, Component } from 'react';
 import * as Sentry from '@sentry/react';
 import { useAuth } from './useAuth.js';
+import { parseSavedInvite } from './lib/signupState.js';
 import { useFirestore } from './useFirestore.js';
 import { useSubscription } from './hooks/useSubscription.js';
 import { B, f1, f2, inp, btnP, btnS } from './components/brand/tokens.js';
@@ -449,7 +450,16 @@ export default function App() {
 
 function ProfileMissingScreen({ authHook }) {
   const { user, logout, registerWithGoogle, createChurchForCurrentUser, error, setError } = authHook;
-  const [recoverCode, setRecoverCode] = useState('');
+  // Invite captured earlier this tab session (AuthScreen → sessionStorage).
+  // Pre-fill its code: an invited Google user used to have to retype it.
+  const [savedInvite] = useState(() => {
+    try { return parseSavedInvite(sessionStorage.getItem('coh_invite')); }
+    catch { return parseSavedInvite(null); }
+  });
+  const [recoverCode, setRecoverCode] = useState(savedInvite.code);
+  // Every other signup path requires the Terms/Privacy checkbox; this screen
+  // is the signup step for every first-time Google user, so it needs it too.
+  const [agreedToTerms, setAgreedToTerms] = useState(false);
   const [recovering, setRecovering] = useState(false);
   // 'join' is the common case and stays the default. 'create' is the escape
   // hatch for the FIRST person from a church, who has no code to enter and,
@@ -463,39 +473,55 @@ function ProfileMissingScreen({ authHook }) {
   const [newChurchCode, setNewChurchCode] = useState('');
   // Hubs from an invite captured earlier this tab session, if any (so a
   // recovered account keeps its intended hub access; null = inherit all).
-  const savedHubs = (() => {
-    try { const s = sessionStorage.getItem('coh_invite'); return s ? (JSON.parse(s).hubs ?? null) : null; }
-    catch { return null; }
-  })();
+  const savedHubs = savedInvite.hubs;
   const handleComplete = async () => {
     setError(null);
     setRecovering(true);
     // registerWithGoogle writes a profile for the CURRENT authed user (any
     // provider) — it's the same "attach church code → create profile" step the
     // normal flow uses, and it clears profileMissing on success so the app
-    // proceeds. On a bad code it signs the user out (existing S-11 behavior).
-    const res = await registerWithGoogle({ churchCode: recoverCode, allowedHubs: savedHubs });
+    // proceeds. On a bad code the user stays here (S-11 sign-out disabled for
+    // this screen — it is the screen for the no-profile state).
+    // signOutOnFailure:false — a mistyped code keeps them here with the error
+    // shown, instead of signing them out to the start page (COH-017).
+    const res = await registerWithGoogle({ churchCode: recoverCode, allowedHubs: savedHubs, signOutOnFailure: false });
     if (res?.success) { try { sessionStorage.removeItem('coh_invite'); } catch { /* ignore */ } }
     setRecovering(false);
   };
-  const canCreate = newFirst.trim() && newLast.trim() && newChurchName.trim() && newChurchCode.trim();
+  const canJoin = !!recoverCode.trim() && agreedToTerms;
+  const canCreate = newFirst.trim() && newLast.trim() && newChurchName.trim() && newChurchCode.trim() && agreedToTerms;
+  // Same wording as AuthScreen's tosCheckbox; links open the public pages
+  // (this screen has no legal-modal plumbing).
+  const consentBox = (
+    <div style={{ display:'flex', alignItems:'flex-start', gap:8, margin:'0 0 14px', fontSize:13, color:B.textLight }}>
+      <input type="checkbox" id="tos-finish" checked={agreedToTerms} onChange={e=>setAgreedToTerms(e.target.checked)} style={{ marginTop:2, accentColor:B.teal, cursor:'pointer' }} />
+      <label htmlFor="tos-finish" style={{ cursor:'pointer', lineHeight:1.5 }}>
+        I agree to the{' '}
+        <a href="/terms" target="_blank" rel="noopener noreferrer" style={{ color:B.teal, fontWeight:600 }}>Terms of Service</a>
+        {' '}and{' '}
+        <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color:B.teal, fontWeight:600 }}>Privacy Policy</a>
+      </label>
+    </div>
+  );
   const handleCreateChurch = async () => {
     setError(null);
     setRecovering(true);
-    await createChurchForCurrentUser({
+    const res = await createChurchForCurrentUser({
       churchName: newChurchName.trim(),
       churchCode: newChurchCode.trim(),
       firstName: newFirst.trim(),
       lastName: newLast.trim(),
     });
+    // Same as the join path: a finished signup consumes any captured invite.
+    if (res?.success) { try { sessionStorage.removeItem('coh_invite'); } catch { /* ignore */ } }
     setRecovering(false);
   };
-  const supportSubject = encodeURIComponent('ChurchOpsHub: account incomplete after signup');
+  const supportSubject = encodeURIComponent('ChurchOpsHub: help finishing signup');
   const supportBody = encodeURIComponent(
-    `Hi — I'm having trouble signing into ChurchOpsHub. The app says my account is incomplete.\n\n` +
+    `Hi — I'm having trouble finishing my ChurchOpsHub signup.\n\n` +
     `My email: ${user?.email || '(unknown)'}\n` +
     `Account created: ${user?.metadata?.creationTime || '(unknown)'}\n\n` +
-    `Please help recover my account.`
+    `Please help me finish setting up.`
   );
   return (
     <div style={{ fontFamily:f2, minHeight:'100vh', background:`linear-gradient(170deg, ${B.cream} 0%, ${B.warmGray} 100%)`, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', padding:20 }}>
@@ -503,9 +529,13 @@ function ProfileMissingScreen({ authHook }) {
       <div style={{ background:B.white, borderRadius:20, padding:'40px 36px', maxWidth:480, width:'92%', boxShadow:'0 8px 40px rgba(27,42,74,0.1)' }}>
         <div style={{ textAlign:'center', marginBottom:24 }}>
           <div style={{ display:'flex', justifyContent:'center', marginBottom:16 }}><Logo size={48}/></div>
-          <h1 style={{ fontFamily:f1, fontSize:22, fontWeight:700, color:B.navy, margin:'0 0 8px' }}>Account incomplete</h1>
+          {/* This screen is what EVERY first-time Google user sees (and anyone
+              whose signup didn't finish), so it reads as a welcome step, not an
+              error. Before COH-017 it said "Account incomplete … signup didn't
+              finish" to brand-new visitors. */}
+          <h1 style={{ fontFamily:f1, fontSize:22, fontWeight:700, color:B.navy, margin:'0 0 8px' }}>Welcome to ChurchOpsHub</h1>
           <p style={{ color:B.textMid, fontSize:14, margin:0, lineHeight:1.6 }}>
-            You're signed in, but we can't find your account data. This usually means signup didn't finish.
+            One more step to finish setting up your account.
           </p>
         </div>
         <div style={{ background:B.cream, borderRadius:12, padding:'14px 18px', marginBottom:20, fontSize:13, color:B.textMid, lineHeight:1.6 }}>
@@ -515,19 +545,20 @@ function ProfileMissingScreen({ authHook }) {
         {recoverMode === 'join' ? (
           <>
             <p style={{ fontSize:13, color:B.textMid, lineHeight:1.6, marginBottom:12 }}>
-              Finish setting up your account — enter your church code below:
+              Joining your church? Enter the church code your administrator gave you:
             </p>
             <FF label="Church Code">
               <input
                 style={{ ...inp, fontFamily:'monospace', letterSpacing:2, textTransform:'uppercase' }}
                 value={recoverCode}
                 onChange={e=>{ setRecoverCode(e.target.value); setError(null); }}
-                onKeyDown={e=>e.key==='Enter'&&recoverCode&&!recovering&&handleComplete()}
+                onKeyDown={e=>e.key==='Enter'&&canJoin&&!recovering&&handleComplete()}
                 placeholder="e.g. FXCC"
               />
             </FF>
             {error && <p style={{ color:B.red, fontSize:13, fontWeight:600, margin:'0 0 12px' }}>{error}</p>}
-            <button onClick={handleComplete} disabled={recovering||!recoverCode} style={{ ...btnP, width:'100%', marginBottom:12, opacity:(recovering||!recoverCode)?.5:1 }}>
+            {consentBox}
+            <button onClick={handleComplete} disabled={recovering||!canJoin} style={{ ...btnP, width:'100%', marginBottom:12, opacity:(recovering||!canJoin)?.5:1 }}>
               {recovering ? 'Completing…' : 'Complete registration'}
             </button>
             <p style={{ fontSize:13, color:B.textMid, lineHeight:1.6, marginBottom:20, textAlign:'center' }}>
@@ -558,6 +589,7 @@ function ProfileMissingScreen({ authHook }) {
               />
             </FF>
             {error && <p style={{ color:B.red, fontSize:13, fontWeight:600, margin:'0 0 12px' }}>{error}</p>}
+            {consentBox}
             <button onClick={handleCreateChurch} disabled={recovering||!canCreate} style={{ ...btnP, width:'100%', marginBottom:12, opacity:(recovering||!canCreate)?.5:1 }}>
               {recovering ? 'Setting up…' : 'Create church'}
             </button>
@@ -569,7 +601,7 @@ function ProfileMissingScreen({ authHook }) {
           </>
         )}
         <p style={{ fontSize:13, color:B.textMid, lineHeight:1.6, marginBottom:20 }}>
-          Still stuck? Email <a href={`mailto:churchopshub@gmail.com?subject=${supportSubject}&body=${supportBody}`} style={{ color:B.teal, fontWeight:600 }}>churchopshub@gmail.com</a> and we'll restore your account, usually within a few hours.
+          Need help? Email <a href={`mailto:churchopshub@gmail.com?subject=${supportSubject}&body=${supportBody}`} style={{ color:B.teal, fontWeight:600 }}>churchopshub@gmail.com</a> and we'll get you set up, usually within a few hours.
         </p>
         <button onClick={logout} style={{ ...btnS, width:'100%' }}>Sign out</button>
       </div>

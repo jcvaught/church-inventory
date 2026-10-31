@@ -20,6 +20,7 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import * as Sentry from '@sentry/react';
 import { auth, googleProvider, db } from './firebase.js';
 import { TRIAL_DAYS } from './lib/entitlement.js';
+import { shouldWarnMissingProfile, accountAgeMinutes, isPopupGlitchRecovery } from './lib/signupState.js';
 
 // Default hubs granted to a member who signs up with just the church code (no
 // hub-scoped invite). Previously this was "all hubs" (allowedHubs omitted),
@@ -30,6 +31,7 @@ import { TRIAL_DAYS } from './lib/entitlement.js';
 // everything (role override); hub-scoped invites still set their own hubs; an
 // admin grants more access per-member via Settings → Team Members → Edit Access.
 const DEFAULT_MEMBER_HUBS = ['jobs'];
+
 
 // Shepherd Hub is FXCC-only (P2). Only FXCC members invoke the elder-claim
 // grant on sign-in, so every other church's logins don't hit the callable.
@@ -160,20 +162,31 @@ export function useAuth() {
               setElderUnverified(false);
             }
           } else {
-            // Authenticated but no Firestore profile — the half-signed-up
-            // state. Surface to user + log to Sentry so we hear about
-            // future cases proactively instead of waiting for an email.
+            // Authenticated but no Firestore profile. App.jsx shows the
+            // finish-setup screen (join with a church code / create a church).
+            //
+            // This is ALSO the normal state of every first-time Google user
+            // between the popup and entering a church code, and of every
+            // email signup for the instant between createUser and the profile
+            // write. Before 2026-10-31 each of those fired the warning below,
+            // so Sentry's "stuck-signup" issue was mostly ordinary signups
+            // (4 accounts in Oct 2026: 2 finished, 2 didn't). Only warn for an
+            // account older than the grace period — someone who left and came
+            // back, or a real lost profile (Haleigh, 2026-05-14).
             setUserProfile(null);
             setProfileMissing(true);
-            Sentry.captureMessage('Auth account has no Firestore profile (stuck-signup state)', {
-              level: 'warning',
-              extra: {
-                uid: firebaseUser.uid,
-                email: firebaseUser.email,
-                creationTime: firebaseUser.metadata?.creationTime,
-                lastSignInTime: firebaseUser.metadata?.lastSignInTime,
-              },
-            });
+            if (shouldWarnMissingProfile(firebaseUser.metadata?.creationTime, Date.now())) {
+              Sentry.captureMessage('Auth account has no Firestore profile (stuck-signup state)', {
+                level: 'warning',
+                extra: {
+                  uid: firebaseUser.uid,
+                  email: firebaseUser.email,
+                  creationTime: firebaseUser.metadata?.creationTime,
+                  lastSignInTime: firebaseUser.metadata?.lastSignInTime,
+                  ageMinutes: accountAgeMinutes(firebaseUser.metadata?.creationTime, Date.now()),
+                },
+              });
+            }
           }
         } catch (err) {
           // Transient Firestore read failure — keep profileMissing false so
@@ -544,8 +557,13 @@ export function useAuth() {
   // Google sign in (for existing users only)
   const loginWithGoogle = useCallback(async () => {
     setError(null);
+    // For isPopupGlitchRecovery: which uid was signed in before the popup, and
+    // whether the popup call itself threw (vs. a later Firestore step).
+    const uidBefore = auth.currentUser?.uid || null;
+    let popupThrew = true;
     try {
       const cred = await signInWithPopup(auth, googleProvider);
+      popupThrew = false;
       const profileDoc = await getDoc(doc(db, 'users', cred.user.uid));
       if (profileDoc.exists()) {
         await setDoc(doc(db, 'users', cred.user.uid), { lastLogin: new Date().toISOString() }, { merge: true });
@@ -564,20 +582,28 @@ export function useAuth() {
       if (isFirstSignIn) {
         return { success: false, needsRegistration: true, email: cred.user.email, name: cred.user.displayName };
       }
-      Sentry.captureMessage('Returning Google user has no Firestore profile (stuck-signup state)', {
-        level: 'warning',
-        extra: {
-          uid: cred.user.uid,
-          email: cred.user.email,
-          creationTime: meta.creationTime,
-          lastSignInTime: meta.lastSignInTime,
-        },
-      });
-      // Return success so onAuthStateChanged's profileMissing path takes over.
+      // Returning account with no profile. onAuthStateChanged has (or will)
+      // set profileMissing → finish-setup screen, and it owns the Sentry
+      // warning (age-gated). The creationTime-vs-lastSignInTime test above
+      // is NOT a reliable "new user" signal: a first popup that creates the
+      // account and then fails (Firebase "Pending promise was never set",
+      // 2026-10-31) makes the retry look like a returning user.
       return { success: true };
     } catch (err) {
       if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
         return { success: false };
+      }
+      // The popup can throw AFTER Firebase has already signed the user in
+      // (internal assertion in @firebase/auth, 2026-10-31). Only in that
+      // narrow case (see isPopupGlitchRecovery) skip "sign-in failed" — the
+      // auth listener routes the user (app, or finish-setup with no profile).
+      if (isPopupGlitchRecovery({ err, popupThrew, uidBefore, uidAfter: auth.currentUser?.uid || null })) {
+        Sentry.captureException(err, {
+          level: 'warning',
+          tags: { flow: 'google-signin-recovered' },
+          extra: { code: err.code, message: err.message },
+        });
+        return { success: true };
       }
       Sentry.captureException(err, {
         tags: { flow: 'google-signin' },
@@ -594,7 +620,12 @@ export function useAuth() {
   }, []);
 
   // Register via Google (after Google sign-in if no profile exists)
-  const registerWithGoogle = useCallback(async ({ churchCode, allowedHubs }) => {
+  // signOutOnFailure: S-11 signs the user out on a failed lookup so the normal
+  // googleRegister form never leaves a half-signed-up session behind. The
+  // finish-setup screen (ProfileMissingScreen) passes false: it IS the screen
+  // for that state, and signing out there turned a mistyped church code into
+  // "you're back at the start page".
+  const registerWithGoogle = useCallback(async ({ churchCode, allowedHubs, signOutOnFailure = true }) => {
     setError(null);
     try {
       if (!auth.currentUser) throw new Error('No Google session found.');
@@ -639,14 +670,20 @@ export function useAuth() {
       // S-11: sign out so the Google session doesn't linger in a half-signed-up
       // state. Without this, a failed church-code lookup leaves the user
       // authenticated with no profile (the stuck state).
-      try { await signOut(auth); } catch (signOutErr) {
-        Sentry.captureException(signOutErr, { extra: { phase: 'registerWithGoogle cleanup' } });
+      if (signOutOnFailure) {
+        try { await signOut(auth); } catch (signOutErr) {
+          Sentry.captureException(signOutErr, { extra: { phase: 'registerWithGoogle cleanup' } });
+        }
       }
       return { success: false, error: err.message };
     }
   }, []);
 
   const logout = useCallback(async () => {
+    // A captured invite (AuthScreen → sessionStorage 'coh_invite') belongs to
+    // whoever opened the link. Drop it on sign-out so the next person in this
+    // tab doesn't get its church code + hub scoping pre-filled (COH-017).
+    try { sessionStorage.removeItem('coh_invite'); } catch { /* unavailable */ }
     await signOut(auth);
     setUser(null);
     setUserProfile(null);

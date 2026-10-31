@@ -6,6 +6,24 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-10-31 — New Google signups greeted as a welcome step, not "Account incomplete" (COH-017)
+
+**Every first-time Google user landed on ProfileMissingScreen** — the onAuthStateChanged listener sets `profileMissing`
+for any signed-in user without a profile, and App.jsx checks that before AuthScreen — so a brand-new visitor read
+"Account incomplete … signup didn't finish" and each one fired the stuck-signup Sentry warning (JAVASCRIPT-REACT-Q: 4
+accounts in Oct, each seconds after creation; read-only prod check: 2 finished by creating a church, 2 never did). A mistyped
+church code on that screen signed the user out (S-11), and the screen had no Terms/Privacy consent box though every other
+signup path requires one. Separately, `@firebase/auth` 12.13.0 threw "INTERNAL ASSERTION FAILED: Pending promise was never
+set" from `signInWithPopup` after Firebase had already signed the user in (JAVASCRIPT-REACT-1N/1P), and the retry then
+looked like a "returning user" (1F).
+Fix: welcome copy + consent checkbox gating both actions; `registerWithGoogle({ signOutOnFailure:false })` from that screen;
+invite code pre-filled from `coh_invite`, which logout and both success paths now clear; the stuck-signup warning only for
+accounts older than 10 min (`src/lib/signupState.js`, `NEW_ACCOUNT_GRACE_MS`); popup errors treated as recovered only
+when the popup itself threw, the message carries the assertion text, the code isn't a known failure, and a NEW uid is signed in
+(`isPopupGlitchRecovery`). Tests `functions/test/signup-state.test.mjs` (11). Browser-checked on the emulator (no real Google
+popup). Reviews: Codex ×3, Gemini ×2. Accepted gaps: an already-signed-in profile-less user opening an invite URL must type
+the code; no alert for a signup abandoned inside 10 min.
+
 ## 2026-10-19 — Plain members can create tasks again; banner editor keeps typing across a reconnect
 
 **Members (role `user`) could not create tasks at all.** `addTask` bumps `config/main.maxTaskNumber` in the same

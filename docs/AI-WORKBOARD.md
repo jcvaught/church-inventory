@@ -21,6 +21,14 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ## Active Tasks
 
+### COH-017 — New Google users greeted as "Account incomplete"; popup glitch; typo signs user out
+
+- Status: **Shipped 2026-10-31** (web-only; no rules/functions). Reviews: Codex ×3 (final round's blocker fixed: known failure codes never recovered), Gemini ×2. Details: docs/CHANGELOG.md 2026-10-31.
+- Trigger: Sentry 2026-10-31 — JAVASCRIPT-REACT-1F (regressed), 1N/1P (`@firebase/auth` 12.13.0 "Pending promise was never set"), and -Q (4 accounts in Oct, each seconds after account creation). Read-only prod check: 2 of 4 finished (created a church), 2 never did (one real prospect 2026-10-31).
+- Cause: every first-time Google user lands on ProfileMissingScreen (App.jsx checks `user && profileMissing` before AuthScreen) and fires the stuck-signup warning; a mistyped code there signs them out (S-11); a popup that throws after Firebase signed the user in shows "sign-in failed".
+- Change: age-gate the warning (`NEW_ACCOUNT_GRACE_MS`, 10 min); drop the duplicate loginWithGoogle message; recover when `auth.currentUser` is set after a popup error; `registerWithGoogle({ signOutOnFailure })`, false from ProfileMissingScreen; welcome copy on that screen.
+- Owner: Claude · Reviewer: Codex (+ Gemini). Accepted gaps: invite URL opened while already signed in without a profile; no alert for signups abandoned inside 10 min.
+
 ### COH-016 — Personal MCP server so ChatGPT can work John's tasks
 - Status: **Deployed + verified 2026-10-15** — functions + rules live, signBlob IAM granted (owner-approved), live MCP round trip with a temporary key passed (44 tasks listed; reassign / bad status refused at the MCP layer). **In daily use:** John's real ChatGPT desktop round trips 2026-10-19/20, then broke when a reboot wiped the `launchctl setenv` key; fixed 2026-10-22 with Keychain + LaunchAgent (see functions/CLAUDE.md), round trip re-confirmed in mcp logs. Live key `00a7b355…` expires 2027-01-20 (calendar reminder 01-13). Open: John revokes the orphaned 10-15 key `ded1d5a1…`. Owner: Claude (Sonnet 5.5 built; Codex reviewed plan ×2 and diff ×3).
 - Branch: `claude/coh-016-chatgpt-mcp`. Plan: `docs/COH-016-CHATGPT-MCP-PLAN-2026-10-15.md`.
