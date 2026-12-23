@@ -9,6 +9,16 @@ First session back: the order below is FXCC-first (DEC-2026-020); confirm or
 re-rank it with John before starting #6/#2, which also still need his
 maintenance-fields answer.
 
+1. **Review the wording of every remaining email** (owner priority, 2026-12-23).
+   Done and deployed that day: welcome, 7-day trial warning, trial ended (`a449462`).
+   Not yet read in full: everything else that calls `sendEmailSafe` in
+   `functions/index.js` (new member, reservations, tickets, jobs, tasks, mentions,
+   weekly digests). A search for old pricing and "free hub" wording found nothing
+   else; check for outdated instructions, menu names and links. The privacy plugin
+   refused bulk reads of these templates on 12-23; if it does again, ask John.
+2. **Check the first production run of the new trial-ended email**, due with the
+   2026-12-31 2am Central run: confirm "delivered" in Brevo's event log.
+
 ## Priority order (DEC-2026-020, 2026-09-10)
 
 Ranked under the **FXCC-first** frame: proven FXCC exposure first, proven FXCC
