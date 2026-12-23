@@ -6,6 +6,12 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-23 — Welcome and trial emails state the flat price
+
+The 7-day warning and trial-ended emails still said pricing was changing and that new terms would follow, though the
+$5/$50 plan has been live since September. Both now give the price, the "can't add anything new" rule and where to
+subscribe; the welcome email gives the price and no longer says "paid hubs". Prices come from `entitlement.PRICE`.
+
 ## 2026-10-31 — New Google signups greeted as a welcome step, not "Account incomplete" (COH-017)
 
 **Every first-time Google user landed on ProfileMissingScreen** — the onAuthStateChanged listener sets `profileMissing`

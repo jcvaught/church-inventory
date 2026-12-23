@@ -23,7 +23,7 @@ async function caller() {
   await db().doc(`users/${u}`).set({ role: 'user', churchId: 'elsewhere', email: `${u}@test.com`, active: true });
   return u;
 }
-const FUTURE = '2026-12-01T00:00:00Z';
+const FUTURE = new Date(Date.now() + 30 * 86400000).toISOString(); // relative: a fixed date expired 2026-12-01
 const PAST = '2026-08-12T00:00:00Z';
 
 test('unknown code → { found: false }', async () => {

@@ -118,6 +118,10 @@ test('the trial length in the copy matches the date that is quoted', async () =>
 
   // Both derive from TRIAL_DAYS now, so the number and the date cannot drift.
   assert.match(sentEmail().htmlContent, /Your 90-day free trial is active/);
+  for (const part of [sentEmail().htmlContent, sentEmail().textContent]) {
+    assert.match(part, /\$5 a month or \$50 a year/, 'names the price after the trial');
+    assert.doesNotMatch(part, /paid hubs/i, 'there is one plan, not paid hubs');
+  }
 });
 
 test('already stamped → no second send (idempotency holds)', async () => {

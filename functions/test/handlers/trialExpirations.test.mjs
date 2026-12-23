@@ -5,9 +5,9 @@
 // most-used hubs stay free" — it actually returned the alphabetically-first two
 // on an all-zero count) for months, and nothing would have caught it.
 //
-// These tests pin the A.3 behavior: the trial flips out of `trialing` exactly
-// once, both emails are model-neutral, and NOTHING names a price or a hub —
-// because the flat plan's Stripe prices do not exist yet.
+// These tests pin: the trial flips out of `trialing` exactly once, and both
+// emails (HTML and text) name the flat price and where to subscribe, with no
+// leftover "pricing is changing" promise (copy updated 2026-12-23).
 //
 // Run via:  npm run test:handlers
 import { test, before, beforeEach, afterEach } from 'node:test';
@@ -29,6 +29,15 @@ const bodyOf = (call) => {
   const b = typeof call.options?.body === 'string' ? JSON.parse(call.options.body) : call.options?.body;
   return `${b?.subject || ''}\n${b?.htmlContent || ''}\n${b?.textContent || ''}`;
 };
+
+function assertFlatPlanCopy(call) {
+  const b = JSON.parse(call.options.body);
+  for (const part of [b.htmlContent, b.textContent]) {
+    assert.match(part, /\$5 a month or \$50 a year/, 'names the flat price');
+    assert.match(part, /Settings → Subscription/, 'says where to subscribe');
+    assert.doesNotMatch(part, /changing how|new terms/i, 'no stale pricing promise');
+  }
+}
 
 const daysFromNow = (n) => new Date(Date.now() + n * 24 * 60 * 60 * 1000).toISOString();
 
@@ -79,7 +88,7 @@ test('the auto-selection is gone — freeHubsSelected is never written', async (
   assert.deepEqual(sub.hubs, [], 'no hubs array written either');
 });
 
-test('the expiry email names no hub and no price', async () => {
+test('the expiry email names the flat price and the day-91 rule', async () => {
   const churchId = 'trial-email-church';
   await seedTrialChurch(churchId, { trialEndsAt: daysFromNow(-1) });
 
@@ -91,10 +100,9 @@ test('the expiry email names no hub and no price', async () => {
   // The claim that was never true.
   assert.ok(!/most-used/i.test(body), 'no "most-used hubs" claim');
   assert.ok(!/free forever/i.test(body), 'nothing promised free forever');
-  // A.3 deploys functions only; checkout still charges the OLD prices, so the
-  // email must not advertise a product that cannot be purchased.
-  assert.ok(!/\$\d/.test(body), 'no price named');
   // What it must say.
+  assertFlatPlanCopy(calls[0]);
+  assert.match(body, /can't add anything new/, 'states the day-91 rule');
   assert.ok(/nothing was deleted/i.test(body), 'reassures that data is intact');
 });
 
@@ -123,7 +131,7 @@ test('is idempotent — a second run sends nothing and rewrites nothing', async 
   assert.equal((await subRef.get()).data().trialExpiredAt, firstStamp, 'stamp unchanged');
 });
 
-test('the 7-day warning names no hub and no price, and stamps once', async () => {
+test('the 7-day warning names the flat price, and stamps once', async () => {
   const churchId = 'trial-warn-church';
   // The warning pass matches on the trial ending exactly 7 days from now.
   const subRef = await seedTrialChurch(churchId, { trialEndsAt: daysFromNow(7) });
@@ -135,7 +143,7 @@ test('the 7-day warning names no hub and no price, and stamps once', async () =>
   const body = bodyOf(calls[0]);
   assert.ok(/7 days/i.test(body), 'is the 7-day warning');
   assert.ok(!/most-used/i.test(body), 'no "most-used hubs" claim');
-  assert.ok(!/\$\d/.test(body), 'no price named');
+  assertFlatPlanCopy(calls[0]);
   assert.ok((await subRef.get()).data().trialWarningEmailSentAt, 'stamped');
 });
 

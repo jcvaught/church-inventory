@@ -1371,7 +1371,7 @@ exports.sendWelcomeEmail = onDocumentCreated('churches/{churchId}', async (event
 
 <div style="background:#F0FDF4;border-left:4px solid #0D9488;padding:12px 16px;margin:16px 0;border-radius:4px">
   <p style="font-weight:700;margin:0 0 6px;font-size:15px">Your ${entitlement.TRIAL_DAYS}-day free trial is active</p>
-  <p style="margin:0;font-size:14px;color:#166534">All paid hubs are unlocked through <strong>${trialEndStr}</strong>. No credit card needed.</p>
+  <p style="margin:0;font-size:14px;color:#166534">Everything is included through <strong>${trialEndStr}</strong>. No credit card needed. After that, it's ${TRIAL_PRICE_COPY} for everything, with no limit on users.</p>
 </div>
 
 <p style="font-weight:600;margin:16px 0 8px">A few things to get you started:</p>
@@ -1388,7 +1388,7 @@ exports.sendWelcomeEmail = onDocumentCreated('churches/{churchId}', async (event
 
 <p>— John Vaught<br><span style="font-size:13px;color:#666">ChurchOpsHub</span></p>`;
 
-  const text = `Hi ${firstName},\n\nWelcome to ChurchOpsHub! Your church "${churchData.churchName}" is set up and ready to go.\n\nYour ${entitlement.TRIAL_DAYS}-day free trial is active — all paid hubs are unlocked through ${trialEndStr}. No credit card needed.\n\nA few things to get started:\n- Add your first items in the Inventory tab\n- Invite your team with church code: ${churchData.churchCode || ''}\n- Explore the Hubs tab — Maintenance, Tasks, Job Hub, and more\n- Set up your locations and ministries in Settings\n\nHelp Center: https://churchopshub.com/?help\n\nFeel free to reply with any questions.\n\n— John Vaught\nChurchOpsHub`;
+  const text = `Hi ${firstName},\n\nWelcome to ChurchOpsHub! Your church "${churchData.churchName}" is set up and ready to go.\n\nYour ${entitlement.TRIAL_DAYS}-day free trial is active — everything is included through ${trialEndStr}. No credit card needed. After that, it's ${TRIAL_PRICE_COPY} for everything, with no limit on users.\n\nA few things to get started:\n- Add your first items in the Inventory tab\n- Invite your team with church code: ${churchData.churchCode || ''}\n- Explore the Hubs tab — Maintenance, Tasks, Job Hub, and more\n- Set up your locations and ministries in Settings\n\nHelp Center: https://churchopshub.com/?help\n\nFeel free to reply with any questions.\n\n— John Vaught\nChurchOpsHub`;
 
   // Set sentinel BEFORE send so a CF retry between send-success and update can't dual-send.
   try {
@@ -1752,10 +1752,10 @@ exports.cleanupJobListingBacklinks = onDocumentDeleted(
 // sendWeeklyInsightsDigest had the same defect until COH-012 part B
 // (readActivityLogSince — both type lanes).
 //
-// These emails are deliberately MODEL-NEUTRAL: they say the trial is ending and
-// that nothing was deleted. They do not name a price, because the flat plan's
-// Stripe prices do not exist yet (COH-012 phase A.4) and this phase deploys
-// functions only. Do not reintroduce a price here before checkout can charge it.
+// The trial emails name the flat plan's price and the day-91 rule (2026-12-23).
+// They were model-neutral until checkout could charge the flat plan; it can now.
+// Prices come from entitlement.PRICE, never a literal.
+const TRIAL_PRICE_COPY = `$${entitlement.PRICE.monthly} a month or $${entitlement.PRICE.annual} a year`;
 
 // Who gets the trial emails. The creator first (unchanged behaviour); if the
 // creator is gone — no church doc, no createdBy, deleted from Auth, or no email —
@@ -1874,10 +1874,11 @@ exports.processTrialExpirations = onSchedule({ schedule: '0 2 * * *', timeZone: 
       const html = `<p>Hi ${escapeHtml(firstName)},</p>
 <p>Your 90-day free trial of ChurchOpsHub has ended.</p>
 <p><strong>All your data is still there — nothing was deleted.</strong></p>
-<p>I'm changing how ChurchOpsHub is priced, and I'd rather tell you the new terms once they're final than guess at them now. I'll email you with the details shortly.</p>
-<p>In the meantime, reply to this email if you need anything at all — including access to your own records.</p>
+<p>You can still open your records and finish what you started, but you can't add anything new or add team members until you subscribe.</p>
+<p>ChurchOpsHub is <strong>${TRIAL_PRICE_COPY}</strong> for everything, with no limit on users. To subscribe, an admin can <a href="https://churchopshub.com" style="color:#0D9488;font-weight:600">log in</a> and go to Settings → Subscription &amp; Billing.</p>
+<p>Reply to this email if you have any questions or need anything at all.</p>
 <p>— John Vaught<br><span style="font-size:13px;color:#666">ChurchOpsHub</span></p>`;
-      const text = `Hi ${firstName},\n\nYour 90-day free trial of ChurchOpsHub has ended.\n\nAll your data is still there — nothing was deleted.\n\nI'm changing how ChurchOpsHub is priced, and I'd rather tell you the new terms once they're final than guess at them now. I'll email you with the details shortly.\n\nIn the meantime, reply to this email if you need anything at all — including access to your own records.\n\n— John Vaught\nChurchOpsHub`;
+      const text = `Hi ${firstName},\n\nYour 90-day free trial of ChurchOpsHub has ended.\n\nAll your data is still there — nothing was deleted.\n\nYou can still open your records and finish what you started, but you can't add anything new or add team members until you subscribe.\n\nChurchOpsHub is ${TRIAL_PRICE_COPY} for everything, with no limit on users. To subscribe, an admin can log in at https://churchopshub.com and go to Settings → Subscription & Billing.\n\nReply to this email if you have any questions or need anything at all.\n\n— John Vaught\nChurchOpsHub`;
 
       try {
         await sendEmailSafe({ to: adminEmail, from: FROM, replyTo: 'jcvaught@gmail.com', subject, html, text });
@@ -1935,10 +1936,10 @@ exports.processTrialExpirations = onSchedule({ schedule: '0 2 * * *', timeZone: 
       const warnHtml = `<p>Hi ${escapeHtml(firstName)},</p>
 <p>Your 90-day free trial of ChurchOpsHub ends on <strong>${escapeHtml(trialEndDisplay)}</strong> — just 7 days away.</p>
 <p>Nothing will be deleted when it does. Your records stay exactly where they are.</p>
-<p>I'm changing how ChurchOpsHub is priced and will email you the new terms before they take effect.</p>
+<p>To keep adding new records after that, it's <strong>${TRIAL_PRICE_COPY}</strong> for everything, with no limit on users. An admin can subscribe in Settings → Subscription &amp; Billing.</p>
 <p><a href="https://churchopshub.com" style="color:#0D9488;font-weight:600">Log in to ChurchOpsHub</a> any time, and reply to this email with any questions.</p>
 <p>— John Vaught<br><span style="font-size:13px;color:#666">ChurchOpsHub</span></p>`;
-      const warnText = `Hi ${firstName},\n\nYour 90-day free trial of ChurchOpsHub ends on ${trialEndDisplay} — just 7 days away.\n\nNothing will be deleted when it does. Your records stay exactly where they are.\n\nI'm changing how ChurchOpsHub is priced and will email you the new terms before they take effect.\n\nLog in at churchopshub.com any time, and reply to this email with any questions.\n\n— John Vaught\nChurchOpsHub`;
+      const warnText = `Hi ${firstName},\n\nYour 90-day free trial of ChurchOpsHub ends on ${trialEndDisplay} — just 7 days away.\n\nNothing will be deleted when it does. Your records stay exactly where they are.\n\nTo keep adding new records after that, it's ${TRIAL_PRICE_COPY} for everything, with no limit on users. An admin can subscribe in Settings → Subscription & Billing.\n\nLog in at churchopshub.com any time, and reply to this email with any questions.\n\n— John Vaught\nChurchOpsHub`;
 
       try {
         const res = await sendEmailSafe({ to: adminEmail, from: FROM, replyTo: 'jcvaught@gmail.com', subject: warnSubject, html: warnHtml, text: warnText });
