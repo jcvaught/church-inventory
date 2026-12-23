@@ -2,6 +2,13 @@
 
 This is the canonical list of **open** work. Update it here (not scattered across the many plan/audit docs). Detailed specs live in the linked docs; this file is the index.
 
+## ▶ Up next across the apps (owner, 2026-12-23)
+
+John wants ChurchOpsHub back on the near-term priority list. No start date set.
+First session back: the order below is FXCC-first (DEC-2026-020); confirm or
+re-rank it with John before starting #6/#2, which also still need his
+maintenance-fields answer.
+
 ## Priority order (DEC-2026-020, 2026-09-10)
 
 Ranked under the **FXCC-first** frame: proven FXCC exposure first, proven FXCC
