@@ -647,13 +647,12 @@ export function HelpPage({ onBack }) {
                 'Reservation approved — requester is notified when their request is approved',
                 'Reservation denied — requester is notified when their request is denied',
                 'Ticket assigned — team member is notified when assigned to a maintenance or task ticket',
-                'Job announcement — all Job Hub users are notified when a new announcement is posted',
                 'Job cancelled — signed-up members are notified when a job is cancelled or closed',
                 'Job reminder — signed-up members receive a morning reminder on the day of their job (sent at 8am)',
-                'Job withdrawal — the job poster (and any report delegates) is notified when a member withdraws',
-                'Co-admin cancellation — the original job poster is notified when a different admin cancels their job',
+                'Signup removed — the job poster (and any report delegates) is notified when a different admin or manager removes someone from their job',
+                'Co-admin cancellation — the original job poster (and any report delegates) is notified when a different admin cancels their job',
               ]} />
-              <P>Emails are sent via SendGrid from <strong>churchopshub@gmail.com</strong>. No additional configuration is needed beyond toggling notifications on.</P>
+              <P>Emails are sent from <strong>noreply@churchopshub.com</strong>. No additional configuration is needed beyond toggling notifications on.</P>
             </Accordion>
           </Section>
 
@@ -961,12 +960,12 @@ export function HelpPage({ onBack }) {
             <Accordion title="Email notifications">
               <P>When notifications are enabled in Coordination Hub, Job Hub sends these automatic emails:</P>
               <UL items={[
-                'New announcement posted — all Job Hub users are notified',
                 'Job cancelled — everyone who signed up receives a cancellation notice',
                 'Morning reminder — signed-up members get a reminder email at 8am on the day of the job',
-                'Withdrawal notice — when someone withdraws, the job poster (and any delegates) is notified immediately',
-                'Co-admin cancellation — if a different admin cancels your job, you receive a notice',
+                'Signup removed — if a different admin or manager removes someone from your job, you (and any delegates) receive a notice',
+                'Co-admin cancellation — if a different admin cancels your job, you (and any delegates) receive a notice',
               ]} />
+              <P>Announcements and withdrawals don't send email. Announcements appear in Job Hub and on the Dashboard, and a withdrawal updates the job's signup count.</P>
               <P>When cancelling a job with signups, you'll be asked to confirm. If notifications are on, the cancellation email goes to signups automatically. Use the <strong>Notify Signups</strong> button to re-send on an already-cancelled job.</P>
             </Accordion>
 
@@ -983,7 +982,7 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Report delegates">
-              <P>Job posters can designate up to 5 other admins or managers to receive the same withdrawal and cancellation notifications they do. Go to <strong>Settings → My Profile → Job Hub Report Delegates</strong> and toggle the users you want to include.</P>
+              <P>Job posters can designate up to 5 other admins or managers to receive the same emails they do when someone else removes a signup from their job or cancels it. Go to <strong>Settings → My Profile → Job Hub Report Delegates</strong> and toggle the users you want to include.</P>
               <P>Delegates receive notifications for all jobs you post — not per-job. Role is re-verified at send time, so demoted users are automatically excluded.</P>
             </Accordion>
 

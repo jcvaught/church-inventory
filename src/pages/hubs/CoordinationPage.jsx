@@ -280,7 +280,7 @@ export function CoordinationPage({ store, userProfile }) {
         <div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, marginBottom: 16 }}>
             <h3 style={{ fontFamily: f1, fontSize: 16, fontWeight: 700, color: B.navy, margin: 0 }}>Email Notifications</h3>
-            <span style={{ fontSize: 13, color: B.textLight }}>Powered by SendGrid — reservation approvals, denials, ticket assignments, and job announcements</span>
+            <span style={{ fontSize: 13, color: B.textLight }}>Reservation approvals and denials, ticket and task assignments, and job reminders and cancellations</span>
           </div>
 
           <div style={{ background: B.white, borderRadius: 14, padding: 24, border: '1px solid ' + B.sand }}>

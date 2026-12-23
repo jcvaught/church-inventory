@@ -590,7 +590,7 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
             <div style={{ width:'100%' }}>
               <div style={{ fontSize:12, color:B.textLight, fontWeight:600, textTransform:'uppercase', letterSpacing:.8, fontFamily:f1, marginBottom:4 }}>Job Hub Report Delegates</div>
               <div style={{ fontSize:13, color:B.textMid, fontFamily:f2, marginBottom:10 }}>
-                These users receive the same notifications you do when someone withdraws from a job you posted.
+                These users receive the same emails you do when someone else removes a signup from a job you posted, or cancels it.
               </div>
               {adminManagerUsers.length === 0 ? (
                 <div style={{ fontSize:13, color:B.textLight, fontFamily:f2 }}>No other admins or managers in your church.</div>
@@ -1394,7 +1394,7 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
                 </button>
               </div>
               <p style={{ margin:"0 0 14px", fontSize:12, color:B.textLight }}>
-                Addresses SendGrid flagged (bounce, spam report, unsubscribe). Suppressed addresses are skipped by all outbound email. Re-subscribe only with the recipient's consent.
+                Addresses our email provider flagged (bounce, spam report, unsubscribe). Suppressed addresses are skipped by all outbound email. Re-subscribe only with the recipient's consent.
               </p>
               {suppressions && (
                 suppressions.length === 0

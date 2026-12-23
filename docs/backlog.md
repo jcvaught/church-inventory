@@ -9,13 +9,9 @@ First session back: the order below is FXCC-first (DEC-2026-020); confirm or
 re-rank it with John before starting #6/#2, which also still need his
 maintenance-fields answer.
 
-1. **Review the wording of every remaining email** (owner priority, 2026-12-23).
-   Done and deployed that day: welcome, 7-day trial warning, trial ended (`a449462`).
-   Not yet read in full: everything else that calls `sendEmailSafe` in
-   `functions/index.js` (new member, reservations, tickets, jobs, tasks, mentions,
-   weekly digests). A search for old pricing and "free hub" wording found nothing
-   else; check for outdated instructions, menu names and links. The privacy plugin
-   refused bulk reads of these templates on 12-23; if it does again, ask John.
+1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Left open, owner's call:
+   the Privacy and Terms pages still name SendGrid as the email provider (it is Brevo since 2026-06-01);
+   no email tells a volunteer that an admin removed them from a job.
 2. **Check the first production run of the new trial-ended email**, due with the
    2026-12-31 2am Central run: confirm "delivered" in Brevo's event log.
 

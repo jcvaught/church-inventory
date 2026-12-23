@@ -2158,7 +2158,7 @@ export function JobsPage({ store, userProfile, initialView }) {
       {showDelegatesModal && (
         <Modal open title="Job Notification Delegates" onClose={() => setShowDelegatesModal(false)} maxWidth={480}>
           <p style={{ fontSize: 13, color: B.textMid, fontFamily: f2, marginTop: 0, marginBottom: 16 }}>
-            These co-admins/managers receive the same withdrawal and cancellation notifications you do for jobs you post.
+            These co-admins/managers receive the same emails you do when someone else removes a signup from a job you posted, or cancels it.
           </p>
           {adminManagerUsers.length === 0 ? (
             <p style={{ fontSize: 13, color: B.textLight, fontFamily: f2 }}>No other admins or managers in your church.</p>

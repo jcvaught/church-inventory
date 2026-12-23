@@ -6,6 +6,15 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-23 — Wording review of every remaining email; Help page matches what is sent
+
+Owner-approved copy changes across 13 emails. Fixed: names containing `&` showed as `&amp;` in the new-member subject and the
+mention email's plain text (`escapeHtml` output belongs only in the HTML part); poster notices told delegates and job leads "your job";
+the weekly task email said "due this week" while including overdue tasks; the Shepherd digest said "Reply to John" with no `replyTo`.
+Dates in job, Insights and compliance emails are readable (`formatYmdForEmail`); SMS text is unchanged. Help, Settings, Jobs and
+Coordination no longer claim that announcements and withdrawals send email (off since 2026-05-13) or that SendGrid sends it.
+Tests: `functions/test/handlers/emailWording.test.mjs`.
+
 ## 2026-12-23 — Welcome and trial emails state the flat price
 
 The 7-day warning and trial-ended emails still said pricing was changing and that new terms would follow, though the

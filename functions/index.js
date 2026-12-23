@@ -228,6 +228,19 @@ function formatTimeRange(start, end) {
   return '';
 }
 
+// Format a stored YYYY-MM-DD for email output: "Sunday, Dec 27", or with
+// { year: true } "Dec 27, 2026" (warranty/compliance dates can be a year off).
+// A calendar date has no timezone, so it is parsed and rendered in UTC.
+// Anything that isn't YYYY-MM-DD passes through unchanged.
+function formatYmdForEmail(ymd, { year = false } = {}) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(ymd || ''))) return ymd || '';
+  const d = new Date(`${ymd}T00:00:00Z`);
+  if (Number.isNaN(d.getTime())) return ymd;
+  return d.toLocaleDateString('en-US', year
+    ? { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' }
+    : { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric' });
+}
+
 // ─── Per-church scheduling timezones ────────────────────────────────────────
 // User-facing scheduled sends (job reminders, new-jobs digest, weekly task
 // digest) fire at a wall-clock hour in EACH church's own timezone. Those
@@ -1462,7 +1475,7 @@ exports.notifyAdminsOfNewMember = onDocumentCreated('users/{uid}', async (event)
   const access = hubs == null ? 'all hubs' : (hubs.length ? `Inventory + ${hubs.join(', ')}` : 'Inventory only');
   const safeChurch = escapeHtml(churchName);
 
-  const subject = `[ChurchOpsHub] ${memberName} just joined ${safeChurch}`;
+  const subject = `[ChurchOpsHub] ${u.name || 'A new member'} just joined ${churchName}`;
   const html = `<p>A new member joined <strong>${safeChurch}</strong>:</p>
 <table style="font-size:14px;border-collapse:collapse;margin:12px 0">
   <tr><td style="padding:6px 12px;background:#f5f5f5;font-weight:600">Name</td><td style="padding:6px 12px">${memberName}</td></tr>
@@ -1984,16 +1997,17 @@ exports.sendReservationEmail = onCall({ cors: true }, async (req) => {
     : `Reservation Denied — ${eventName}`;
 
   const html = `<p>Hi ${safeName},</p>
-<p>Your reservation request has been <strong>${approved ? 'approved ✅' : 'denied ❌'}</strong>.</p>
+<p>Your reservation request has been <strong>${approved ? 'approved' : 'denied'}</strong>.</p>
 <table style="border-collapse:collapse;margin:12px 0">
   <tr><td style="padding:4px 12px 4px 0;color:#666;font-size:14px">Event</td><td style="font-size:14px"><strong>${safeEvent}</strong></td></tr>
   <tr><td style="padding:4px 12px 4px 0;color:#666;font-size:14px">Resource</td><td style="font-size:14px">${safeResource}</td></tr>
   <tr><td style="padding:4px 12px 4px 0;color:#666;font-size:14px">Date</td><td style="font-size:14px">${escapeHtml(eventDate)}</td></tr>
   <tr><td style="padding:4px 12px 4px 0;color:#666;font-size:14px">${approved ? 'Approved' : 'Denied'} by</td><td style="font-size:14px">${safeActionBy}</td></tr>
 </table>
+<p><a href="https://churchopshub.com">Open ChurchOpsHub</a> to view your reservations.</p>
 <p style="font-size:13px;color:#666">— ${safeChurch} via ChurchOpsHub</p>`;
 
-  const text = `Hi ${toName},\n\nYour reservation for "${eventName}" (${resourceDesc}) on ${eventDate} has been ${status} by ${actionBy}.\n\n— ${churchName}`;
+  const text = `Hi ${toName},\n\nYour reservation for "${eventName}" (${resourceDesc}) on ${eventDate} has been ${approved ? 'approved' : 'denied'} by ${actionBy}.\n\nOpen churchopshub.com to view your reservations.\n\n— ${churchName}`;
 
   await sendEmailSafe({ to: toEmail, from: FROM, subject, html, text });
   return { sent: true };
@@ -2023,7 +2037,7 @@ exports.sendTicketAssignedEmail = onCall({ cors: true }, async (req) => {
   const safeChurch = escapeHtml(churchName);
   const safeAssignedBy = escapeHtml(assignedBy);
 
-  const subject = `${label} Assigned — ${ticketNumber}`;
+  const subject = `${assignedBy || 'Someone'} assigned you a ${labelLower}: ${ticketName || ticketNumber}`;
   const html = `<p>Hi ${safeName},</p>
 <p>You've been assigned a ${labelLower} by <strong>${safeAssignedBy}</strong>.</p>
 <table style="border-collapse:collapse;margin:12px 0">
@@ -2149,7 +2163,7 @@ exports.sendJobCancelledEmails = onCall({ cors: true }, async (req) => {
   const churchName = churchSnap.data()?.churchName || 'Your Church';
   const safeTitle = escapeHtml(job.title || 'Job');
   const safeChurch = escapeHtml(churchName);
-  const dateStr = job.scheduledDate || '';
+  const dateStr = formatYmdForEmail(job.scheduledDate);
   const timeStr = job.scheduledTime ? ` at ${formatTimeRange(job.scheduledTime, job.scheduledEndTime)}` : '';
   const signupSubject = `Job Cancelled: ${job.title || 'Job'}`;
   const waitlistSubject = `Job You Were Waitlisted For Was Cancelled: ${job.title || 'Job'}`;
@@ -2177,10 +2191,10 @@ exports.sendJobCancelledEmails = onCall({ cors: true }, async (req) => {
     const isWaitlist = recipients[i].kind === 'waitlist';
     const subject = isWaitlist ? waitlistSubject : signupSubject;
     const bodyLine = isWaitlist
-      ? 'A job you were on the waitlist for has been <strong>cancelled</strong>, so no spot was needed:'
+      ? 'A job you were on the waitlist for has been <strong>cancelled</strong>:'
       : 'A job you signed up for has been <strong>cancelled</strong>:';
     const bodyTextLine = isWaitlist
-      ? 'A job you were waitlisted for has been cancelled — no spot was needed.'
+      ? 'A job you were on the waitlist for has been cancelled:'
       : 'The following job you signed up for has been cancelled:';
     const html = `<p>Hi ${safeName},</p>
 <p>${bodyLine}</p>
@@ -2389,13 +2403,13 @@ exports.sendTaskDueReminders = onSchedule({ schedule: '0 * * * *', timeZone: 'Am
 
     const allRows = tasks.map(taskRow).join('');
     const html = `<p>Hi ${safeName},</p>
-<p>Your task${tasks.length !== 1 ? 's' : ''} for the week:</p>
+<p>Your task${tasks.length !== 1 ? 's' : ''} due this week or overdue:</p>
 <ul style="padding-left:20px;margin:12px 0">${allRows}</ul>
 <p><a href="https://churchopshub.com">Open ChurchOpsHub</a> to view and update your tasks.</p>
-<p style="font-size:12px;color:#888">You're getting this because you have one or more tasks due this week. Reminders go out every Monday morning.</p>`;
+<p style="font-size:12px;color:#888">You're getting this because you have one or more tasks due this week or overdue. Reminders go out every Monday morning.</p>`;
 
     const textRows = tasks.map(t => `• ${dayLabel(t.dueDate)} — ${t.name} (${t.taskNumber}, ${t.priority})`).join('\n');
-    const text = `Hi ${user.name || 'there'},\n\nYour tasks for the week:\n\n${textRows}\n\nLog in at churchopshub.com to view your tasks.\n\nReminders go out every Monday morning.\n`;
+    const text = `Hi ${user.name || 'there'},\n\nYour task${tasks.length !== 1 ? 's' : ''} due this week or overdue:\n\n${textRows}\n\nLog in at churchopshub.com to view your tasks.\n\nReminders go out every Monday morning.\n`;
 
     emailTasks.push(sendEmailSafe({ to: user.email, from: FROM, subject, html, text }));
     emailTaskRefs.push(tasks.map(t => t._ref));
@@ -2536,7 +2550,7 @@ exports.sendWeeklyInsightsDigest = onSchedule({ schedule: '0 * * * *', timeZone:
       sections.push(`<h3 style="font-size:14px;color:#1B2A4A;margin:18px 0 6px">⚠️ Warranty alerts (${warranty.length})</h3>
 <ul style="padding-left:20px;margin:0">${warranty.slice(0, 15).map(i => {
         const expired = i.warrantyExpiry < todayStr;
-        return `<li style="margin-bottom:4px">${escapeHtml(i.description)} — <strong style="color:${expired ? '#DC2626' : '#B45309'}">${expired ? 'EXPIRED' : 'expires'} ${escapeHtml(i.warrantyExpiry)}</strong></li>`;
+        return `<li style="margin-bottom:4px">${escapeHtml(i.description)} — <strong style="color:${expired ? '#DC2626' : '#B45309'}">${expired ? 'EXPIRED' : 'expires'} ${escapeHtml(formatYmdForEmail(i.warrantyExpiry, { year: true }))}</strong></li>`;
       }).join('')}</ul>`);
     }
     if (lowSupplies.length) {
@@ -2556,7 +2570,7 @@ ${sections.join('\n')}
 <p style="margin-top:18px"><a href="https://churchopshub.com">Open ChurchOpsHub</a> for the full Insights Hub.</p>
 <p style="font-size:12px;color:#888">You're an admin getting the weekly Insights digest. Turn it off any time in Settings → Church Settings.</p>`;
     const textLines = [];
-    if (warranty.length) textLines.push(`Warranty alerts (${warranty.length}):`, ...warranty.slice(0, 15).map(i => `  - ${i.description} — ${i.warrantyExpiry < todayStr ? 'EXPIRED' : 'expires'} ${i.warrantyExpiry}`));
+    if (warranty.length) textLines.push(`Warranty alerts (${warranty.length}):`, ...warranty.slice(0, 15).map(i => `  - ${i.description} — ${i.warrantyExpiry < todayStr ? 'EXPIRED' : 'expires'} ${formatYmdForEmail(i.warrantyExpiry, { year: true })}`));
     if (lowSupplies.length) textLines.push(`Supplies running low (${lowSupplies.length}):`, ...lowSupplies.slice(0, 15).map(s => `  - ${s.description} — ${s.quantity}${s.unit ? ' ' + s.unit : ''} left, ~${s.daysLeft} days`));
     if (topUtil.length) textLines.push('Most-used items (last 90 days):', ...topUtil.map(i => `  - ${i.description} — ${i.count} checkouts`));
     const text = `Weekly insights for ${churchName}\n\n${textLines.join('\n')}\n\nOpen churchopshub.com for the full Insights Hub.\n`;
@@ -2638,14 +2652,14 @@ exports.sendWeeklyComplianceDigest = onSchedule({ schedule: '0 * * * *', timeZon
     const churchName = churchDoc.data()?.churchName || 'your church';
     let expiredTotal = 0, expiringTotal = 0;
     const personBlocks = [];
+    const recordLabel = (r) => (COMPLIANCE_TYPE_LABELS[r.type] || 'Requirement')
+      + (r.type === 'certification' && r.certType ? ` (${r.certType})` : (r.type === 'custom' && r.requirementName ? ` (${r.requirementName})` : ''));
     for (const { name, records } of byPerson.values()) {
       records.sort((a, b) => (a.expiryDate || '').localeCompare(b.expiryDate || ''));
       const rows = records.map(r => {
         const expired = r.expiryDate < todayStr;
         if (expired) expiredTotal++; else expiringTotal++;
-        const label = COMPLIANCE_TYPE_LABELS[r.type] || 'Requirement';
-        const detail = r.type === 'certification' && r.certType ? ` (${r.certType})` : (r.type === 'custom' && r.requirementName ? ` (${r.requirementName})` : '');
-        return `<li style="margin-bottom:3px">${escapeHtml(label)}${escapeHtml(detail)} — <strong style="color:${expired ? '#DC2626' : '#B45309'}">${expired ? 'EXPIRED' : 'expires'} ${escapeHtml(r.expiryDate)}</strong></li>`;
+        return `<li style="margin-bottom:3px">${escapeHtml(recordLabel(r))} — <strong style="color:${expired ? '#DC2626' : '#B45309'}">${expired ? 'EXPIRED' : 'expires'} ${escapeHtml(formatYmdForEmail(r.expiryDate, { year: true }))}</strong></li>`;
       }).join('');
       personBlocks.push(`<p style="margin:12px 0 4px"><strong>${escapeHtml(name)}</strong></p><ul style="padding-left:20px;margin:0">${rows}</ul>`);
     }
@@ -2658,7 +2672,7 @@ ${personBlocks.join('\n')}
     const textBlocks = [];
     for (const { name, records } of byPerson.values()) {
       textBlocks.push(`${name}:`);
-      records.forEach(r => textBlocks.push(`  - ${COMPLIANCE_TYPE_LABELS[r.type] || 'Requirement'} — ${r.expiryDate < todayStr ? 'EXPIRED' : 'expires'} ${r.expiryDate}`));
+      records.forEach(r => textBlocks.push(`  - ${recordLabel(r)} — ${r.expiryDate < todayStr ? 'EXPIRED' : 'expires'} ${formatYmdForEmail(r.expiryDate, { year: true })}`));
     }
     const text = `Compliance digest for ${churchName}\n\n${textBlocks.join('\n')}\n\nOpen churchopshub.com → People Access to update them.\n`;
 
@@ -2762,7 +2776,8 @@ ${sections.join('\n')}
     const text = `Your flock this week\n\n${textLines.join('\n')}\n\nOpen churchopshub.com → Shepherd Hub to log a contact.\n`;
 
     try {
-      const result = await sendEmailSafe({ to: toEmail, from: FROM, subject, html, text });
+      // replyTo is load-bearing: the footer tells elders to reply to John.
+      const result = await sendEmailSafe({ to: toEmail, from: FROM, replyTo: 'jcvaught@gmail.com', subject, html, text });
       if (result?.skipped) skipped++; else sent++;
     } catch (err) {
       console.error('sendWeeklyShepherdDigest: email failed', { elder: elder.key, reason: err.message });
@@ -3253,7 +3268,7 @@ exports.sendJobReminders = onSchedule({ schedule: '0 * * * *', timeZone: 'Americ
 <ul style="padding-left:20px;margin:12px 0">${jobRows}</ul>
 <p><a href="https://churchopshub.com">Open ChurchOpsHub</a> to view details or withdraw.</p>`;
 
-    const text = `Hi ${user.name || 'there'},\n\nReminder — you're signed up for the following job${jobs.length !== 1 ? 's' : ''} today:\n\n${jobs.map(j => `• ${j.title}${j.scheduledTime ? ' at ' + formatTimeRange(j.scheduledTime, j.scheduledEndTime) : ''}${j.location ? ' — ' + j.location : ''}`).join('\n')}\n\nLog in at churchopshub.com to view details.\n`;
+    const text = `Hi ${user.name || 'there'},\n\nReminder — you're signed up for the following job${jobs.length !== 1 ? 's' : ''} today:\n\n${jobs.map(j => `• ${j.title}${j.scheduledTime ? ' at ' + formatTimeRange(j.scheduledTime, j.scheduledEndTime) : ''}${j.location ? ' — ' + j.location : ''}${j.pay ? ' — ' + j.pay : ''}`).join('\n')}\n\nOpen churchopshub.com to view details or withdraw.\n`;
 
     emailTasks.push(sendEmailSafe({ to: user.email, from: FROM, subject, html, text }));
     // Each user's jobs come from multiple job refs — record all their refs for this send
@@ -3533,7 +3548,7 @@ exports.sendJobPosterNotification = onCall({ cors: true }, async (req) => {
   const safeJobTitle = escapeHtml(job.title || 'Job');
   const safeActor = escapeHtml(actorName || 'Someone');
   const safeRemoved = escapeHtml(removedName || 'Someone');
-  const dateStr = job.scheduledDate ? escapeHtml(job.scheduledDate) : '';
+  const dateStr = escapeHtml(formatYmdForEmail(job.scheduledDate));
   const timeStr = job.scheduledTime ? ` at ${escapeHtml(formatTimeRange(job.scheduledTime, job.scheduledEndTime))}` : '';
   const filled = job.signupCount || 0;
   const total = job.spotsTotal || 1;
@@ -3554,7 +3569,7 @@ exports.sendJobPosterNotification = onCall({ cors: true }, async (req) => {
   } else if (event === 'admin_removal') {
     subject = `[Job Hub] ${actorName || 'An admin'} removed a signup from "${job.title || 'Job'}"`;
     bodyHtml = `<p>Hi,</p>
-<p><strong>${safeActor}</strong> has removed <strong>${safeRemoved}</strong> from a job you posted:</p>
+<p><strong>${safeActor}</strong> removed <strong>${safeRemoved}</strong> from this job:</p>
 <div style="background:#f5f5f5;border-left:4px solid #F59E42;padding:12px 16px;margin:12px 0;border-radius:4px">
   <p style="font-weight:700;margin:0 0 6px;font-size:15px">${safeJobTitle}</p>
   ${dateStr ? `<p style="margin:0 0 4px;font-size:14px;color:#666">${dateStr}${timeStr}</p>` : ''}
@@ -3564,16 +3579,16 @@ exports.sendJobPosterNotification = onCall({ cors: true }, async (req) => {
 <p style="font-size:13px;color:#666">— ${safeChurch} via ChurchOpsHub</p>`;
     bodyText = `${actorName || 'An admin'} removed ${removedName || 'someone'} from "${job.title || 'Job'}".\n\nSpots filled: ${filled}/${total}\n\nOpen ChurchOpsHub to manage signups.\n\n— ${churchName}`;
   } else {
-    subject = `[Job Hub] Your job "${job.title || 'Job'}" was cancelled`;
+    subject = `[Job Hub] "${job.title || 'Job'}" was cancelled`;
     bodyHtml = `<p>Hi,</p>
-<p>A job you posted has been <strong>cancelled</strong> by <strong>${safeActor}</strong>:</p>
+<p><strong>${safeActor}</strong> cancelled this job:</p>
 <div style="background:#f5f5f5;border-left:4px solid #EF4444;padding:12px 16px;margin:12px 0;border-radius:4px">
   <p style="font-weight:700;margin:0 0 6px;font-size:15px">${safeJobTitle}</p>
   ${dateStr ? `<p style="margin:0;font-size:14px;color:#666">${dateStr}${timeStr}</p>` : ''}
 </div>
 <p><a href="https://churchopshub.com">Open ChurchOpsHub</a> for details.</p>
 <p style="font-size:13px;color:#666">— ${safeChurch} via ChurchOpsHub</p>`;
-    bodyText = `Your job "${job.title || 'Job'}" was cancelled by ${actorName || 'someone'}.\n\nOpen ChurchOpsHub for details.\n\n— ${churchName}`;
+    bodyText = `${actorName || 'Someone'} cancelled "${job.title || 'Job'}".\n\nOpen ChurchOpsHub for details.\n\n— ${churchName}`;
   }
 
   const seenEmails = new Set();
@@ -3689,16 +3704,17 @@ async function sendWaitlistPromotionNotifications(db, churchId, jobData, promote
     const safeTitle = escapeHtml(jobData?.title || 'Job');
     const safeName = escapeHtml(user.name || 'there');
     const safeChurch = escapeHtml(churchName);
+    const emailDate = formatYmdForEmail(dateStr);
     const subject = `You're off the waitlist: ${jobData?.title || 'Job'}`;
     const html = `<p>Hi ${safeName},</p>
-<p>Great news! A spot has opened up and you've been moved off the waitlist for:</p>
+<p>A spot opened up, and you're now signed up for:</p>
 <table style="border-collapse:collapse;margin:12px 0">
   <tr><td style="padding:4px 12px 4px 0;color:#666;font-size:14px">Job</td><td style="font-size:14px"><strong>${safeTitle}</strong></td></tr>
-  ${dateStr ? `<tr><td style="padding:4px 12px 4px 0;color:#666;font-size:14px">Date</td><td style="font-size:14px">${escapeHtml(dateStr)}${escapeHtml(timeStr)}</td></tr>` : ''}
+  ${dateStr ? `<tr><td style="padding:4px 12px 4px 0;color:#666;font-size:14px">Date</td><td style="font-size:14px">${escapeHtml(emailDate)}${escapeHtml(timeStr)}</td></tr>` : ''}
 </table>
-<p>You're now officially signed up! <a href="https://churchopshub.com">Open ChurchOpsHub</a> to view the details.</p>
+<p>Can't make it? <a href="https://churchopshub.com">Open ChurchOpsHub</a> to withdraw.</p>
 <p style="font-size:13px;color:#666">— ${safeChurch} via ChurchOpsHub</p>`;
-    const text = `Hi ${user.name || 'there'},\n\nGreat news! A spot opened up for:\n\n${jobData?.title || 'Job'}${dateStr ? '\nDate: ' + dateStr + timeStr : ''}\n\nYou're now signed up.\n\n— ${churchName}`;
+    const text = `Hi ${user.name || 'there'},\n\nA spot opened up, and you're now signed up for:\n\n${jobData?.title || 'Job'}${dateStr ? '\nDate: ' + emailDate + timeStr : ''}\n\nCan't make it? Open churchopshub.com to withdraw.\n\n— ${churchName}`;
     try {
       await sendEmailSafe({ to: user.email, from: FROM, subject, html, text });
     } catch (err) {
@@ -3965,7 +3981,8 @@ exports.sendTaskMentionEmail = onCall({ cors: true }, async (req) => {
   if (notifSnap.exists && notifSnap.data()?.enabled === false) return { sent: 0 };
   if (!subHasHub(subSnap.data(), 'tasks')) return { sent: 0 };
 
-  const churchName = escapeHtml(churchSnap.data()?.churchName || 'Your Church');
+  const churchName = churchSnap.data()?.churchName || 'Your Church';
+  const safeChurch = escapeHtml(churchName);
   const safeAuthor = escapeHtml(commentAuthorName || 'Someone');
   const safeTaskNum = escapeHtml(taskNumber || '');
   const safeTaskName = escapeHtml(taskName || '');
@@ -3989,7 +4006,7 @@ exports.sendTaskMentionEmail = onCall({ cors: true }, async (req) => {
 <p><strong>${safeAuthor}</strong> mentioned you in a comment on task <strong>${safeTaskNum} — ${safeTaskName}</strong>:</p>
 <blockquote style="border-left:3px solid #2A7D6E;margin:12px 0;padding:8px 12px;background:#f8f8f8;font-size:14px">${safeComment}</blockquote>
 <p><a href="https://churchopshub.com">Open ChurchOpsHub</a> to view and reply.</p>
-<p style="font-size:13px;color:#666">— ${churchName} via ChurchOpsHub</p>`;
+<p style="font-size:13px;color:#666">— ${safeChurch} via ChurchOpsHub</p>`;
       // F-30 from the 2026-05-12 audit: include a plain-text MIME part.
       // HTML-only emails get a spam-score penalty from Gmail/Outlook.
       const text = `Hi ${user.name || 'there'},\n\n${commentAuthorName || 'Someone'} mentioned you in a comment on task ${taskNumber || ''} — ${taskName || ''}:\n\n${(commentText || '').substring(0, 500)}\n\nOpen churchopshub.com to view and reply.\n\n— ${churchName}`;
