@@ -6,8 +6,8 @@ export const WHATS_NEW = [
   {
     date: '2026-12-24',
     tag: 'Improved',
-    title: 'Damaged items go straight to repair',
-    body: "When you return an item and mark it Damaged, it now moves to Under Repair instead of showing as Available. We also fixed Inventory messages: if something can't be saved, you'll see why and your form stays open.",
+    title: 'Inventory: no more double checkouts, and damaged items go to repair',
+    body: "If someone else already has an item, you'll be told who instead of the checkout being overwritten. Items returned as Damaged move to Under Repair. Item history is now complete, managers can edit every item and supply, and if something can't be saved you'll see why and your form stays open.",
   },
   {
     date: '2026-10-18',

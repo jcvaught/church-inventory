@@ -72,7 +72,7 @@ src/
 │   ├── calendarGrid.js        ← **F5 calendar-dedup.** Pure: `monthMatrix(year,month)` (the month-grid day matrix) + `windowGroups(items,{dateOf,todayStr,isOverdue,now})` (Overdue/This-Week/Next-30/Later). Shared by `BoardCalendar` (Tasks/Maintenance) + `JobCalendar` (Jobs) — each keeps its own chrome; the overdue predicate is injectable
 │   ├── print.js               ← printLabel, printInventory
 │   ├── imageResize.js         ← resizeImageForUpload
-│   ├── roleHelpers.js         ← canManageMinistry, canManageItem, canManageSupply
+│   ├── roleHelpers.js         ← canManageItem, canManageSupply
 │   ├── phone.js               ← formatPhone(value) — US phone formatter → (555) 555-5555; progressive (as-you-type) + display. Applied to People Access contacts, Maintenance vendors, public item-request form (input + display). NOT for users.phone (E.164 for Twilio SMS) or shepherdPeople (read-only PCO). One-time normalizer: scripts/backfill-phone-format.cjs
 │   └── constants.js           ← ITEM_STATUS, RES_STATUS, TICKET_STATUS, ACCESS_RECORD_TYPE string enums
 ├── lib/

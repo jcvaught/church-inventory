@@ -6,6 +6,16 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-24 — Inventory hub: wrong results fixed; managers edit everything (COH-018 Batch 1)
+
+Item status changes run in a transaction that checks the current record (`src/lib/itemTransitions.js`, unit-tested), so a second
+checkout is refused with "Alice already has this item" instead of overwriting the first. Retire clears the checkout and Undo restores
+it. Removing a photo removes it, and an unreadable image fails instead of hanging. Bulk actions include selected items a search is
+hiding. Each history row carries `recordDocId`, and opening a record loads its whole history, so it survives an ID rename and the
+100-row live cap; bulk moves and undone retirements are now logged. A minimum stock of 0 is kept; using more stock than is left is
+refused. Only an available item can move to Supplies. Rows from before a record was created are not shown as its history, so a reused ID
+starts clean. App error messages moved to the top so they never cover a form's Save button. Reservation actions no longer notify anyone when the save failed. Managers edit every item and supply (DEC-2026-026).
+
 ## 2026-12-24 — Inventory hub: saves are honest, moves cannot lose a record (COH-018 Batch 0)
 
 Found by a three-way review (Claude, Codex, Gemini) of Items + Supplies. In a lapsed church, "Move to Supplies" deleted the item,

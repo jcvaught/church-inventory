@@ -3,6 +3,7 @@ import { B, f1, inp, btnP, btnS } from '../../components/brand/tokens.js';
 import { Modal } from '../../components/primitives/Modal.jsx';
 import { FF } from '../../components/primitives/FF.jsx';
 import { useConfirm } from '../../components/primitives/ConfirmDialog.jsx';
+import { useFlash, FlashToast } from '../../components/primitives/FlashToast.jsx';
 import { Stat } from '../../components/primitives/Stat.jsx';
 import { StatusDot } from '../../components/primitives/StatusDot.jsx';
 import { MobileCtx } from '../../hooks/useMobile.js';
@@ -25,9 +26,8 @@ export function CoordinationPage({ store, userProfile }) {
   const ministries = settings?.ministries || [];
   const today = localDateStr(new Date());
 
-  const [msg, setMsg] = useState(null);
+  const { msg, flash, flashError, clearFlash } = useFlash();
   const { confirm, ConfirmHost } = useConfirm();
-  function flash(text, isError = false) { setMsg({ text, isError }); setTimeout(() => setMsg(null), 5000); }
 
   // ── Bundle modal state ──
   const [showBundleModal, setShowBundleModal] = useState(false);
@@ -52,6 +52,9 @@ export function CoordinationPage({ store, userProfile }) {
   const [savingNotif, setSavingNotif] = useState(false);
 
   // ── Bundle helpers ──
+  // The same test the store applies when it saves a checkout.
+  const isAvailable = (item) => !!item && (item.status || 'Available') === 'Available';
+
   function openCreateBundle() {
     setEditBundle(null);
     setBundleForm({ name: '', description: '', items: [] });
@@ -97,7 +100,7 @@ export function CoordinationPage({ store, userProfile }) {
         flash('Bundle created!');
       }
       setShowBundleModal(false);
-    } catch (e) { flash('Error: ' + e.message); }
+    } catch (e) { flashError('Error: ' + e.message); }
     setSavingBundle(false);
   }
 
@@ -119,7 +122,7 @@ export function CoordinationPage({ store, userProfile }) {
     const map = {};
     (b.items || []).forEach(bi => {
       const item = activeItems.find(i => i._docId === bi.docId);
-      map[bi.docId] = !!(item && item.status !== 'Checked Out' && item.status !== 'Under Repair' && item.status !== 'Disposed');
+      map[bi.docId] = isAvailable(item);
     });
     setInitialAvail(map);
   }
@@ -131,9 +134,10 @@ export function CoordinationPage({ store, userProfile }) {
       let checkedOut = 0;
       let skipped = 0;
       let failed = 0;
+      const saved = {};
       for (const bi of (checkoutBundle.items || [])) {
         const full = activeItems.find(i => i._docId === bi.docId);
-        if (!full || full.status === 'Checked Out' || full.status === 'Under Repair' || full.status === 'Disposed') {
+        if (!isAvailable(full)) {
           skipped++;
           continue;
         }
@@ -145,11 +149,16 @@ export function CoordinationPage({ store, userProfile }) {
           date: coForm.date,
           returnDate: coForm.returnDate,
         }, userId, userName);
-        if (ok) checkedOut++; else failed++;
+        if (ok) { checkedOut++; saved[bi.docId] = false; } else failed++;
       }
-      flash(`Checked out ${checkedOut} item${checkedOut !== 1 ? 's' : ''}${skipped > 0 ? ` (${skipped} skipped — unavailable)` : ''}${failed > 0 ? ` (${failed} could not be saved — try again)` : ''}.`);
-      setCheckoutBundle(null);
-    } catch (e) { flash('Error: ' + e.message); }
+      const summary = `Checked out ${checkedOut} item${checkedOut !== 1 ? 's' : ''}${skipped > 0 ? ` (${skipped} skipped — unavailable)` : ''}`;
+      if (failed > 0 || checkedOut === 0) {
+        flashError(`${summary}.${failed > 0 ? ` ${failed} could not be checked out.` : ''}`);
+        // Keep the form open to retry, without calling what was just checked out "became unavailable".
+        setInitialAvail(prev => ({ ...prev, ...saved }));
+      }
+      else { flash(`${summary}.`); setCheckoutBundle(null); }
+    } catch (e) { flashError('Error: ' + e.message); }
     setCheckingOut(false);
   }
 
@@ -188,12 +197,7 @@ export function CoordinationPage({ store, userProfile }) {
         {canManageBundles && <button onClick={openCreateBundle} style={btnP}>+ New Bundle</button>}
       </div>
 
-      {msg && (
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', background:msg.isError?'#FEE8E8':B.tealPale, border:`1px solid ${msg.isError?'#FECACA':B.tealLight}`, borderRadius:10, padding:'10px 16px', marginBottom:16, fontSize:14, fontWeight:600, color:msg.isError?B.red:B.teal }}>
-          <span>{msg.text}</span>
-          <button onClick={()=>setMsg(null)} style={{ border:'none', background:'none', cursor:'pointer', color:'inherit', fontSize:16, lineHeight:1, marginLeft:8, padding:'0 2px', fontWeight:700 }}>&times;</button>
-        </div>
-      )}
+      <FlashToast msg={msg} onClose={clearFlash} />
 
       {/* Stats */}
       <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', marginBottom: 28 }}>
@@ -221,7 +225,7 @@ export function CoordinationPage({ store, userProfile }) {
               const totalCount = (b.items || []).length;
               const availCount = (b.items || []).filter(bi => {
                 const item = activeItems.find(i => i._docId === bi.docId);
-                return item && item.status !== 'Checked Out' && item.status !== 'Under Repair';
+                return isAvailable(item);
               }).length;
               const allAvail = availCount === totalCount;
               return (
@@ -243,7 +247,7 @@ export function CoordinationPage({ store, userProfile }) {
                   <div style={{ flex: 1 }}>
                     {(b.items || []).slice(0, 5).map(bi => {
                       const item = activeItems.find(i => i._docId === bi.docId);
-                      const avail = item && item.status !== 'Checked Out' && item.status !== 'Under Repair';
+                      const avail = isAvailable(item);
                       return (
                         <div key={bi.docId} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, padding: '3px 0', color: avail ? B.textDark : B.textLight }}>
                           <span style={{ color: avail ? B.teal : B.red, fontSize: 10 }}>●</span>
@@ -378,14 +382,14 @@ export function CoordinationPage({ store, userProfile }) {
           const totalCount = (checkoutBundle.items || []).length;
           const checkableItems = (checkoutBundle.items || []).map(bi => {
             const item = activeItems.find(i => i._docId === bi.docId);
-            const canCheckout = item && item.status !== 'Checked Out' && item.status !== 'Under Repair' && item.status !== 'Disposed';
+            const canCheckout = isAvailable(item);
             return { ...bi, item, canCheckout };
           });
           const availCount = checkableItems.filter(i => i.canCheckout).length;
           // Items that WERE available when this modal opened but no longer are.
           const lost = checkableItems.filter(bi => initialAvail[bi.docId] && !bi.canCheckout);
           return <>
-            {lost.length > 0 && (
+            {lost.length > 0 && !checkingOut && (
               <div role="status" style={{ background:'#FEF3E8', border:'1px solid #F59E42', borderRadius:10, padding:'10px 14px', marginBottom:12, fontSize:13, color:'#9A5E10', fontFamily:f1 }}>
                 <strong>Heads up:</strong> {lost.length} item{lost.length !== 1 ? 's' : ''} became unavailable while you were here ({lost.map(l => l.itemId || l.description).join(', ')}). The button below reflects the new count.
               </div>

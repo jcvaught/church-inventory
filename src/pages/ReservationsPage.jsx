@@ -7,6 +7,7 @@ import { B, f1, f2, inp, btnP, btnS, btnD } from '../components/brand/tokens.js'
 import { Modal } from '../components/primitives/Modal.jsx';
 import { FF } from '../components/primitives/FF.jsx';
 import { Stat } from '../components/primitives/Stat.jsx';
+import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportReservationsCSV } from '../utils/csv.js';
 import { ITEM_STATUS, RES_STATUS, RESOURCE_TYPE } from '../utils/constants.js';
@@ -160,7 +161,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
   const [showDetail, setShowDetail] = useState(null);
   const [cancelScopeRes, setCancelScopeRes] = useState(null); // recurring-series cancel scope picker
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState(null);
+  const { msg, flash, flashError, clearFlash } = useFlash();
   const { confirm, ConfirmHost } = useConfirm();
 
   const userId = userProfile?.id || userProfile?.uid;
@@ -193,7 +194,6 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
   const [recurrenceFreq, setRecurrenceFreq] = useState("weekly");
   const [recurrenceEnd, setRecurrenceEnd] = useState("");
 
-  function flash(text, isError = false) { setMsg({ text, isError }); setTimeout(() => setMsg(null), 5000); }
 
   // ── Phase 6: cross-hub moat — equipment holds + setup task off a room booking ──
   const [eqHoldRes, setEqHoldRes] = useState(null);      // room booking we're holding equipment for
@@ -300,7 +300,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
       }
       setSetupRes(null);
       flash("Setup task created.");
-    } catch { flash("Could not create the setup task.", true); }
+    } catch { flashError("Could not create the setup task."); }
     setSetupSaving(false);
   }
 
@@ -469,7 +469,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
       setRecurrenceEnd("");
       setShowAdd(false);
     } catch(e) {
-      flash("Error: "+e.message);
+      flashError("Error: "+e.message);
     } finally {
       setSaving(false);
     }
@@ -477,8 +477,8 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleApprove(res) {
     setSaving(true);
-    await updateReservation(res._docId, { status:RES_STATUS.APPROVED, approvedBy:userId, approvedByName:userName, approvedAt:new Date().toISOString() });
-    await logActivity("reservation_approved", res.itemId || res.roomDocId, userId, { eventName:res.eventName, requestedBy:res.requestedByName });
+    if (!await updateReservation(res._docId, { status:RES_STATUS.APPROVED, approvedBy:userId, approvedByName:userName, approvedAt:new Date().toISOString() })) { setSaving(false); return; } // not saved: tell no one it was
+    await logActivity("reservation_approved", res.itemId || res.roomDocId, userId, { eventName:res.eventName, requestedBy:res.requestedByName }, res.itemDocId);
     const requester = (users||[]).find(u => u.id === res.requestedBy);
     sendReservationEmail(requester?.email, res.requestedByName, 'approved', {
       eventName: res.eventName, resourceDesc: res.itemDesc || res.roomName || '',
@@ -492,8 +492,8 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleDeny(res) {
     setSaving(true);
-    await updateReservation(res._docId, { status:RES_STATUS.DENIED, deniedBy:userId, deniedByName:userName, deniedAt:new Date().toISOString() });
-    await logActivity("reservation_denied", res.itemId || res.roomDocId, userId, { eventName:res.eventName, requestedBy:res.requestedByName });
+    if (!await updateReservation(res._docId, { status:RES_STATUS.DENIED, deniedBy:userId, deniedByName:userName, deniedAt:new Date().toISOString() })) { setSaving(false); return; } // not saved: tell no one it was
+    await logActivity("reservation_denied", res.itemId || res.roomDocId, userId, { eventName:res.eventName, requestedBy:res.requestedByName }, res.itemDocId);
     const requester = (users||[]).find(u => u.id === res.requestedBy);
     sendReservationEmail(requester?.email, res.requestedByName, 'denied', {
       eventName: res.eventName, resourceDesc: res.itemDesc || res.roomName || '',
@@ -507,7 +507,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleCancel(res) {
     setSaving(true);
-    await updateReservation(res._docId, { status:RES_STATUS.CANCELLED });
+    if (!await updateReservation(res._docId, { status:RES_STATUS.CANCELLED })) { setSaving(false); return; } // not saved: tell no one it was
     flash("Reservation cancelled.");
     setShowDetail(null);
     setSaving(false);
@@ -521,9 +521,12 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
     const targets = seriesCancelTargets(res, reservations, scope);
     if (targets.length === 0) { setCancelScopeRes(null); return; }
     setSaving(true);
-    await Promise.all(targets.map(t => updateReservation(t._docId, { status: RES_STATUS.CANCELLED })));
-    await logActivity("reservation_cancelled", res.itemId || res.roomDocId, userId, { eventName: res.eventName, scope, count: targets.length });
-    flash(`Cancelled ${targets.length} reservation${targets.length !== 1 ? 's' : ''}.`);
+    const results = await Promise.all(targets.map(t => updateReservation(t._docId, { status: RES_STATUS.CANCELLED })));
+    const done = results.filter(Boolean).length;
+    if (done === 0) { setSaving(false); return; }
+    await logActivity("reservation_cancelled", res.itemId || res.roomDocId, userId, { eventName: res.eventName, scope, count: done }, res.itemDocId);
+    if (done < targets.length) flashError(`Cancelled ${done} of ${targets.length} reservations. The rest could not be saved.`);
+    else flash(`Cancelled ${done} reservation${done !== 1 ? 's' : ''}.`);
     setCancelScopeRes(null);
     setShowDetail(null);
     setSaving(false);
@@ -531,7 +534,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleMarkRoomComplete(res) {
     setSaving(true);
-    await updateReservation(res._docId, { status: RES_STATUS.RETURNED });
+    if (!await updateReservation(res._docId, { status: RES_STATUS.RETURNED })) { setSaving(false); return; } // not saved: tell no one it was
     flash("Space reservation marked as complete.");
     setShowDetail(null);
     setSaving(false);
@@ -541,7 +544,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
     if (res.resourceType === RESOURCE_TYPE.ROOM) return;
     const currentItem = items.find(i => i._docId === res.itemDocId);
     if (currentItem && currentItem.status !== ITEM_STATUS.AVAILABLE) {
-      flash(`Item is currently "${currentItem.status}" and cannot be checked out.`);
+      flashError(`Item is currently "${currentItem.status}" and cannot be checked out.`);
       return;
     }
     setSaving(true);
@@ -555,10 +558,11 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         returnDate: res.returnDate || res.eventDate,
       }, userId, userName);
       if (!ok) { setSaving(false); return; } // item not checked out; leave the reservation as it was
-      await updateReservation(res._docId, { status:RES_STATUS.CHECKED_OUT, checkedOutAt:new Date().toISOString() });
-      flash("Item checked out from reservation!");
+      const marked = await updateReservation(res._docId, { status:RES_STATUS.CHECKED_OUT, checkedOutAt:new Date().toISOString() });
+      if (marked) flash("Item checked out from reservation!");
+      else flashError("The item is checked out, but this reservation could not be updated and still shows as approved.");
       setShowDetail(null);
-    } catch(e) { flash("Error: "+e.message); }
+    } catch(e) { flashError("Error: "+e.message); }
     setSaving(false);
   }
 
@@ -621,12 +625,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
       </div>
 
       {/* Success message */}
-      {msg && (
-        <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', background:msg.isError?'#FEE8E8':B.tealPale, border:`1px solid ${msg.isError?'#FECACA':B.tealLight}`, borderRadius:10, padding:"10px 16px", marginBottom:16, fontSize:14, fontWeight:600, color:msg.isError?B.red:B.teal }}>
-          <span>{msg.text}</span>
-          <button onClick={()=>setMsg(null)} style={{ border:'none', background:'none', cursor:'pointer', color:'inherit', fontSize:16, lineHeight:1, marginLeft:8, padding:'0 2px', fontWeight:700 }}>&times;</button>
-        </div>
-      )}
+      <FlashToast msg={msg} onClose={clearFlash} />
 
       {/* Filter — Audit 2026-05-24 Phase 3 (item 8): bumped to 44px min
           height to meet WCAG 2.1 SC 2.5.5 / Apple HIG mobile touch target. */}

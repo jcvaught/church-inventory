@@ -1243,7 +1243,7 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
                 ))}
               </div>
               {editRole === 'admin' && <p style={{ fontSize:12, color:B.textLight, margin:"8px 0 0" }}>Admins have full access to all settings and church data.</p>}
-              {editRole === 'manager' && <p style={{ fontSize:12, color:B.textLight, margin:"8px 0 0" }}>Managers can edit locations/ministries/tags, approve reservations, add/edit/retire items and supplies in their assigned ministries, create maintenance tickets, manage vendors, run audits, and create bundles.</p>}
+              {editRole === 'manager' && <p style={{ fontSize:12, color:B.textLight, margin:"8px 0 0" }}>Managers can edit locations/ministries/tags, approve reservations for their assigned ministries, add/edit/retire all items and supplies, create maintenance tickets, manage vendors, run audits, and create bundles.</p>}
             </div>
 
             {/* Hub Access */}

@@ -23,9 +23,9 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ### COH-018 — Inventory hub review and fixes
 
-- Status: **Batch 0 shipped 2026-12-24** (web only; no rules/functions). Batches 1–3 planned, not started.
+- Status: **Batches 0 and 1 shipped 2026-12-24** (web only; no rules/functions). Batches 2–3 planned, not started.
 - Plan: `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Owner: Claude · Reviewers: Codex, Gemini.
-- Next: Batch 1 (double checkout, photos, bulk selection, history, minimum 0, supply use, manager ministries).
+- Next: Batch 2 (screens).
 
 ### COH-017 — New Google users greeted as "Account incomplete"; popup glitch; typo signs user out
 

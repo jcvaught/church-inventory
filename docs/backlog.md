@@ -8,8 +8,8 @@ John wants ChurchOpsHub back on the near-term priority list. No start date set.
 First session back: the order below is FXCC-first (DEC-2026-020); confirm or
 re-rank it with John before starting #2.
 
-0a. **Inventory hub fixes (COH-018)**: Batch 0 shipped 2026-12-24; Batches 1–3 are planned in
-   `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Start with Batch 1 (wrong results).
+0a. **Inventory hub fixes (COH-018)**: Batches 0–1 shipped 2026-12-24; Batches 2–3 are planned in
+   `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Next is Batch 2 (screens).
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
    `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name

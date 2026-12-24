@@ -16,6 +16,7 @@ import { uidsOf } from './utils/taskVisibility.js';
 import { createWorkStore } from './utils/workMerge.js';
 import { taskQueryArms, mergeArchiveArms } from './utils/workQueries.js';
 import { activityLaneBounds, mergeActivityLanes } from './lib/activity-lanes.js';
+import { transitionItem, isRowForRecord, mergeHistory } from './lib/itemTransitions.js';
 
 // ── Work model (unified Tasks + Maintenance) ─────────────────────────────────
 // Tasks and maintenance tickets live in one `workItems` collection (a single
@@ -584,121 +585,123 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString()
       });
-      await logActivity('add_item', item.itemId, userId, { description: item.description });
+      await logActivity('add_item', item.itemId, userId, { description: item.description }, ref.id);
       return ref.id;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
-  const updateItem = useCallback(async (docId, updates, userId, _userName) => {
+  // `prev` is the record as the page knew it, so the history row can name it when
+  // `updates` does not (a bulk move) and can link a renamed ID to its old one.
+  const updateItem = useCallback(async (docId, updates, userId, _userName, prev = {}) => {
     try {
       await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
         ...updates,
         updatedAt: new Date().toISOString()
       });
-      await logActivity('edit_item', updates.itemId || docId, userId, { description: updates.description });
+      const renamed = updates.itemId && prev.itemId && updates.itemId !== prev.itemId;
+      const relocated = updates.location !== undefined && updates.location !== (prev.location || '');
+      await logActivity('edit_item', updates.itemId || prev.itemId || docId, userId, {
+        description: updates.description ?? prev.description,
+        ...(relocated && { location: updates.location }),
+        ...(renamed && { previousItemId: prev.itemId }),
+      }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
+  }, [churchId]);
+
+  // Status changes read the current record in the same transaction that writes it
+  // (rules in lib/itemTransitions.js). Returns the record as it was, or null when
+  // refused — setError has then shown why.
+  const runItemTransition = useCallback(async (docId, action, data) => {
+    const ref = doc(db, 'churches', churchId, 'items', docId);
+    const result = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const current = snap.exists() ? snap.data() : null;
+      const { updates, error: reason } = transitionItem(current, action, data);
+      if (reason) return { reason };
+      tx.update(ref, { ...updates, updatedAt: new Date().toISOString() });
+      return { current };
+    });
+    if (result.reason) { setError(result.reason); return null; }
+    return result.current;
   }, [churchId]);
 
   const checkOutItem = useCallback(async (docId, data, userId, _userName) => {
     try {
-      await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
-        status: 'Checked Out',
-        assignedTo: data.person,
-        checkOutDate: data.date,
-        expectedReturn: data.returnDate,
-        updatedAt: new Date().toISOString()
-      });
-      await logActivity('check_out', data.itemId, userId, {
+      const prior = await runItemTransition(docId, 'check_out', data);
+      if (!prior) return false;
+      await logActivity('check_out', prior.itemId || data.itemId, userId, {
         person: data.person,
         purpose: data.purpose,
         ministry: data.ministry,
         expectedReturn: data.returnDate
-      });
+      }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runItemTransition]);
 
   const returnItem = useCallback(async (docId, data, userId, _userName) => {
     try {
-      // Owner decision 2026-12-24: a damaged return goes to repair, not back on the shelf.
-      const damaged = data.condition === 'Damaged';
-      await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
-        status: damaged ? 'Under Repair' : 'Available',
-        ...(damaged && { repairIssue: 'Returned damaged', repairHandler: '', repairExpectedDate: '' }),
-        assignedTo: '',
-        checkOutDate: '',
-        expectedReturn: '',
+      const prior = await runItemTransition(docId, 'return', data);
+      if (!prior) return false;
+      await logActivity('return', prior.itemId || data.itemId, userId, {
         condition: data.condition,
-        updatedAt: new Date().toISOString()
-      });
-      await logActivity('return', data.itemId, userId, {
-        condition: data.condition,
-        returnedBy: data.person
-      });
+        returnedBy: prior.assignedTo || data.person
+      }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runItemTransition]);
 
   const deleteItem = useCallback(async (docId, itemId, userId, _userName) => {
     try {
       await deleteDoc(doc(db, 'churches', churchId, 'items', docId));
-      await logActivity('delete_item', itemId, userId);
+      await logActivity('delete_item', itemId, userId, {}, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
+  // Returns the record as it was before retiring, for Undo.
   const retireItem = useCallback(async (docId, data, userId, _userName) => {
     try {
-      await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
-        status: 'Disposed',
-        disposedReason: data.reason,
-        disposedDate: data.date,
-        disposedBy: userId,
-        disposedNotes: data.notes,
-        recoveryValue: data.recoveryValue || null,
-        updatedAt: new Date().toISOString()
-      });
-      await logActivity('dispose', data.itemId, userId, {
+      const prior = await runItemTransition(docId, 'retire', { ...data, userId });
+      if (!prior) return false;
+      await logActivity('dispose', prior.itemId || data.itemId, userId, {
         reason: data.reason,
         notes: data.notes
-      });
+      }, docId);
+      return prior;
+    } catch (err) { handleErr(err); return false; }
+  }, [churchId, runItemTransition]);
+
+  const unretireItem = useCallback(async (docId, prior, userId) => {
+    try {
+      const retired = await runItemTransition(docId, 'unretire', { prior });
+      if (!retired) return false;
+      await logActivity('restore_item', retired.itemId, userId, {}, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runItemTransition]);
 
   const markRepair = useCallback(async (docId, data, userId, _userName) => {
     try {
-      await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
-        status: 'Under Repair',
-        repairIssue: data.issue,
-        repairHandler: data.handler,
-        repairExpectedDate: data.expectedDate,
-        updatedAt: new Date().toISOString()
-      });
-      await logActivity('mark_repair', data.itemId, userId, {
+      const prior = await runItemTransition(docId, 'repair', data);
+      if (!prior) return false;
+      await logActivity('mark_repair', prior.itemId || data.itemId, userId, {
         issue: data.issue,
         handler: data.handler
-      });
+      }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runItemTransition]);
 
   const markRepaired = useCallback(async (docId, data, userId, _userName) => {
     try {
-      await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
-        status: 'Available',
-        repairIssue: '',
-        repairHandler: '',
-        repairExpectedDate: '',
-        // A repaired item is no longer "Damaged"; any other condition is left alone.
-        ...(data.condition === 'Damaged' && { condition: 'Good' }),
-        updatedAt: new Date().toISOString()
-      });
-      await logActivity('mark_repaired', data.itemId, userId, {});
+      const prior = await runItemTransition(docId, 'repaired', data);
+      if (!prior) return false;
+      await logActivity('mark_repaired', prior.itemId || data.itemId, userId, {}, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runItemTransition]);
 
   // ── Supplies ──
   const addSupply = useCallback(async (supply, userId, _userName) => {
@@ -709,7 +712,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         createdBy: userId,
         createdAt: new Date().toISOString()
       });
-      await logActivity('add_supply', supply.supplyId, userId, { description: supply.description });
+      await logActivity('add_supply', supply.supplyId, userId, { description: supply.description }, ref.id);
       return ref.id;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
@@ -717,21 +720,25 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   const useSupply = useCallback(async (docId, data, userId, _userName) => {
     try {
       const ref = doc(db, 'churches', churchId, 'supplies', docId);
-      let current, newQty;
+      let current, newQty, short;
       await runTransaction(db, async (tx) => {
         current = undefined; // this callback can re-run; drop the earlier attempt's read
         const snap = await tx.get(ref);
         if (!snap.exists()) return;
         current = snap.data();
-        newQty = Math.max(0, (current.quantity || 0) - Number(data.qty));
+        // Someone may have used stock since this page loaded: never log more than was there.
+        short = Number(data.qty) > (current.quantity || 0);
+        if (short) return;
+        newQty = (current.quantity || 0) - Number(data.qty);
         tx.update(ref, { quantity: newQty });
       });
       if (!current) { setError('That supply no longer exists.'); return false; }
+      if (short) { setError(`Only ${current.quantity || 0} left, so nothing was logged.`); return false; }
       await logActivity('use_supply', current.supplyId, userId, {
         quantityUsed: Number(data.qty),
         purpose: data.purpose,
         remaining: newQty
-      });
+      }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
@@ -753,7 +760,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         quantityAdded: Number(data.qty),
         source: data.source,
         newTotal: newQty
-      });
+      }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
@@ -761,7 +768,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   const updateSupply = useCallback(async (docId, updates, userId, _userName) => {
     try {
       await updateDoc(doc(db, 'churches', churchId, 'supplies', docId), updates);
-      await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description });
+      await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
@@ -769,7 +776,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   const deleteSupply = useCallback(async (docId, supplyId, userId, _userName) => {
     try {
       await deleteDoc(doc(db, 'churches', churchId, 'supplies', docId));
-      await logActivity('delete_supply', supplyId, userId);
+      await logActivity('delete_supply', supplyId, userId, {}, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
@@ -778,38 +785,54 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   // One transaction: the new record is created and the old one deleted together,
   // or neither happens. As two separate writes, a blocked create was followed by
   // a delete that destroyed the record (COH-018).
-  const moveRecord = useCallback(async ({ from, to, docId, record }) => {
+  // What carries over is read from the current record, not from the page's copy.
+  const moveRecord = useCallback(async ({ from, to, docId, build, check }) => {
     const srcRef = doc(db, 'churches', churchId, from, docId);
     const newRef = doc(collection(db, 'churches', churchId, to));
     return runTransaction(db, async (tx) => {
       const snap = await tx.get(srcRef);
-      if (!snap.exists()) return false;
-      tx.set(newRef, record);
+      if (!snap.exists()) return { reason: 'That record no longer exists.' };
+      const src = snap.data();
+      const reason = check?.(src);
+      if (reason) return { reason };
+      tx.set(newRef, {
+        description: src.description || '', location: src.location || '',
+        roomDocId: src.roomDocId || '', roomName: src.roomName || '',
+        ministry: src.ministry || '', tags: src.tags || [], notes: src.notes || '',
+        ...build(src),
+      });
       tx.delete(srcRef);
-      return true;
+      return { src, newId: newRef.id };
     });
   }, [churchId]);
 
-  const moveItemToSupply = useCallback(async (docId, itemId, supply, userId) => {
+  const moveItemToSupply = useCallback(async (docId, supply, userId) => {
     if (createBlocked('supply')) return false;
     try {
-      const now = new Date().toISOString();
-      const moved = await moveRecord({ from: 'items', to: 'supplies', docId, record: { ...supply, createdBy: userId, createdAt: now } });
-      if (!moved) { setError('That item no longer exists.'); return false; }
-      await logActivity('add_supply', supply.supplyId, userId, { description: supply.description });
-      await logActivity('delete_item', itemId, userId);
+      const { src, newId, reason } = await moveRecord({
+        from: 'items', to: 'supplies', docId,
+        check: (item) => transitionItem(item, 'move').error,
+        build: () => ({ ...supply, createdBy: userId, createdAt: new Date().toISOString() }),
+      });
+      if (reason) { setError(reason); return false; }
+      await logActivity('add_supply', supply.supplyId, userId, { description: src.description }, newId);
+      await logActivity('delete_item', src.itemId, userId, {}, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId, moveRecord]);
 
-  const moveSupplyToItem = useCallback(async (docId, supplyId, item, userId) => {
+  // `item` = { itemId, notes }; blank notes keep the supply's own.
+  const moveSupplyToItem = useCallback(async (docId, item, userId) => {
     if (createBlocked('item')) return false;
     try {
       const now = new Date().toISOString();
-      const moved = await moveRecord({ from: 'supplies', to: 'items', docId, record: { ...item, createdBy: userId, createdAt: now, updatedAt: now } });
-      if (!moved) { setError('That supply no longer exists.'); return false; }
-      await logActivity('add_item', item.itemId, userId, { description: item.description });
-      await logActivity('delete_supply', supplyId, userId);
+      const { src, newId, reason } = await moveRecord({
+        from: 'supplies', to: 'items', docId,
+        build: (supply) => ({ itemId: item.itemId, notes: item.notes || supply.notes || '', status: 'Available', condition: 'Good', createdBy: userId, createdAt: now, updatedAt: now }),
+      });
+      if (reason) { setError(reason); return false; }
+      await logActivity('add_item', item.itemId, userId, { description: src.description }, newId);
+      await logActivity('delete_supply', src.supplyId, userId, {}, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId, moveRecord]);
@@ -819,7 +842,9 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   // useAuth. Callers cannot supply a divergent name that the rules would reject
   // (DEC-2026-005). Intentionally no fallback: a malformed name-less profile
   // fails closed instead of creating a misleading audit row.
-  const logActivity = useCallback(async (action, itemId, userId, details = {}) => {
+  // `recordDocId` ties an item/supply row to its document, so history survives a
+  // renamed ID. Undefined details are dropped: Firestore rejects the whole row.
+  const logActivity = useCallback(async (action, itemId, userId, details = {}, recordDocId = null) => {
     try {
       await addDoc(collection(db, 'churches', churchId, 'activityLog'), {
         action,
@@ -827,7 +852,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         performedBy: userId,
         performedByName: userProfile?.name,
         timestamp: serverTimestamp(),
-        details
+        details: Object.fromEntries(Object.entries(details).filter(([, v]) => v !== undefined)),
+        ...(recordDocId && { recordDocId }),
       });
     } catch (err) {
       // Audit-log writes follow successful user actions. A failure here
@@ -855,7 +881,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   const updateReservation = useCallback(async (docId, updates) => {
     try {
       await updateDoc(doc(db, 'churches', churchId, 'reservations', docId), updates);
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   // ── User management ──
@@ -1828,6 +1855,21 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   // first version put on the string lane made it a mixed-type range, which
   // matches NOTHING in production — measured 0 rows on FXCC 2026-09-18 — so
   // Insights was silently computing over the Timestamp lane alone.
+  // Every history row of one item or supply. Equality-only queries use the automatic
+  // single-field indexes; sorting happens in mergeHistory. Older rows carry only the
+  // display id, so a renamed record's earlier ids are followed. null = could not load.
+  const loadRecordHistory = useCallback(async (docId, displayId, createdAt) => {
+    if (!churchId || !docId) return [];
+    try {
+      const log = collection(db, 'churches', churchId, 'activityLog');
+      const fetchRows = async (field, value) => (await getDocs(query(log, where(field, '==', value)))).docs.map(activityDoc);
+      const rows = await fetchRows('recordDocId', docId);
+      const ids = new Set([displayId, ...rows.map(r => r.details?.previousItemId)].filter(Boolean));
+      const older = await Promise.all([...ids].map(async id => (await fetchRows('itemId', id)).filter(r => isRowForRecord(r, docId, id, createdAt))));
+      return mergeHistory(rows, ...older);
+    } catch (err) { handleErr(err, { op: 'loadRecordHistory', silent: true }); return null; }
+  }, [churchId]);
+
   const loadActivityLogSince = useCallback(async (sinceTimestamp, { batchSize = 500, maxEntries = 5000 } = {}) => {
     if (!churchId || !sinceTimestamp) return [];
     try {
@@ -1869,9 +1911,9 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     maintenanceTickets, vendors, bundles, notificationConfig, audits,
     tasks,
     loading, error, workItemsError,
-    loadOlderActivityLog, loadActivityLogSince,
+    loadOlderActivityLog, loadActivityLogSince, loadRecordHistory,
     updateSettings, updateConfig, updateChurchCode,
-    addItem, updateItem, checkOutItem, returnItem, retireItem, markRepair, markRepaired, deleteItem,
+    addItem, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem,
     addSupply, updateSupply, useSupply, restockSupply, deleteSupply,
     moveItemToSupply, moveSupplyToItem,
     logActivity,

@@ -289,14 +289,14 @@ export function HelpPage({ onBack }) {
                 </div>
                 <div style={{ marginBottom: 14 }}>
                   <div style={{ marginBottom: 4 }}><RoleTag role="manager" /></div>
-                  <P style={{ marginBottom: 0 }}>Full operational access scoped to their assigned ministries — add/edit items and supplies, approve reservations, create maintenance tickets and vendors, run audits, manage bundles. Cannot manage team members or billing.</P>
+                  <P style={{ marginBottom: 0 }}>Full operational access — add and edit every item and supply, approve reservations for their assigned ministries, create maintenance tickets and vendors, run audits, manage bundles. Cannot manage team members or billing.</P>
                 </div>
                 <div style={{ marginBottom: 6 }}>
                   <div style={{ marginBottom: 4 }}><RoleTag role="user" /></div>
                   <P style={{ marginBottom: 0 }}>Day-to-day use — check out and return items, request reservations, log supply usage. Cannot add or edit items.</P>
                 </div>
               </div>
-              <Note>Items and supplies with no ministry assigned are admin-only. Managers can only edit items in their assigned ministries.</Note>
+              <Note>Managers can edit and retire every item and supply. Deleting items or supplies is admin only.</Note>
             </Accordion>
 
             <Accordion title="Onboarding checklist">

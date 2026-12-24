@@ -17,6 +17,8 @@ import { exportItemsCSV } from '../utils/csv.js';
 import { localDateStr } from '../utils/date.js';
 import { canManageItem } from '../utils/roleHelpers.js';
 import { ITEM_STATUS } from '../utils/constants.js';
+import { parseMinQuantity } from '../lib/itemTransitions.js';
+import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { formatPhone } from '../utils/phone.js';
 // qrcode imported dynamically in the QR-generation effect below — keeps it out of the main bundle.
 
@@ -36,7 +38,7 @@ function generateId(description, existingIds) {
 }
 
 export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, onScannedItemConsumed }) {
-  const { items, supplies, settings, config, activityLog, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, updateSettings } = store;
+  const { items, supplies, settings, config, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, updateSettings } = store;
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const _isMobile = useContext(MobileCtx);
   const activeItems = useMemo(() => items.filter(i => i.status !== ITEM_STATUS.DISPOSED), [items]);
@@ -169,6 +171,12 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     return true;
   }), [showDisposed, disposedItems, activeItems, search, statusFilter, locationFilter, spaceFilter, ministryFilter]);
 
+  // Bulk actions cover everything selected, including rows a search or filter now
+  // hides, and forget records that someone else has since deleted or retired.
+  const selectedItems = (showDisposed ? disposedItems : activeItems).filter(i => selectedIds.has(i._docId));
+  const hiddenSelected = selectedItems.filter(i => !displayItems.includes(i)).length;
+  const history = useRecordHistory(store, showDetail, showDetail?.itemId);
+
   // Helpers
 
   // Link an item to a reservable Space (room-scoped inventory). Denormalizes the
@@ -226,7 +234,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
 
   // ── Bulk Checkout ──
   function startBulkCheckout() {
-    const sel = displayItems.filter(i => selectedIds.has(i._docId));
+    const sel = selectedItems;
     const coable = sel.filter(i => i.status === 'Available');
     setBulkData({ coItems: coable, retItems: [], skipped: sel.length - coable.length, retCondition: 'Good', newLoc: '' });
     setCoForm({ person:"", purpose:"", ministry:"", date:today, returnDate:"" });
@@ -250,7 +258,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
 
   // ── Bulk Return ──
   function startBulkReturn() {
-    const sel = displayItems.filter(i => selectedIds.has(i._docId));
+    const sel = selectedItems;
     const retable = sel.filter(i => i.status === 'Checked Out' || i.status === 'In Use');
     setBulkData(d => ({ ...d, retItems: retable, skipped: sel.length - retable.length, retCondition: 'Good' }));
     if (sel.length - retable.length > 0) setBulkModal('retWarn');
@@ -272,7 +280,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   // ── Bulk Location ──
   async function handleBulkLocation() {
     if (!bulkNewLoc) { flashError('Please select a location.'); return; }
-    const sel = displayItems.filter(i => selectedIds.has(i._docId));
+    const sel = selectedItems;
     if (!await confirm({
       title: 'Move items?',
       message: `Change location for ${sel.length} item${sel.length !== 1 ? 's' : ''} to "${bulkNewLoc}"?`,
@@ -280,13 +288,13 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     })) return;
     setSaving(true);
     const results = await Promise.all(sel.map(item =>
-      updateItem(item._docId, { location:bulkNewLoc }, userId, userName)
+      updateItem(item._docId, { location:bulkNewLoc }, userId, userName, item)
     ));
     finishBulk(sel, results, `${sel.length} item${sel.length !== 1 ? 's' : ''} moved to ${bulkNewLoc}.`);
   }
 
   // ── Bulk Export ──
-  function handleBulkExport() { exportItemsCSV(items.filter(i => selectedIds.has(i._docId))); }
+  function handleBulkExport() { exportItemsCSV(selectedItems); }
 
   // ── Add Item ──
   async function handleAdd() {
@@ -346,7 +354,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     const duplicate = items.find(i => i.itemId === itemForm.itemId.trim() && i._docId !== showEdit._docId);
     if (duplicate) { flashError(`Item ID "${itemForm.itemId.trim()}" is already used by another item.`); return; }
     setSaving(true);
-    let photoUrl = showEdit.photoUrl || "";
+    let photoUrl = photoPreview ? (showEdit.photoUrl || "") : ""; // the × on the preview removes it
     if (photoFile) {
       try {
         const resized = await resizeImageForUpload(photoFile);
@@ -374,7 +382,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       purchasePrice: itemForm.purchasePrice !== "" ? Number(itemForm.purchasePrice) : null,
       warrantyExpiry: itemForm.warrantyExpiry || null,
       estimatedValue: itemForm.estimatedValue !== "" ? Number(itemForm.estimatedValue) : null,
-    }, userId, userName);
+    }, userId, userName, showEdit);
     if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setPhotoFile(null);
@@ -440,7 +448,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   // ── Mark Repaired ──
   async function handleRepaired(item) {
     setSaving(true);
-    const ok = await markRepaired(item._docId, { itemId: item.itemId, condition: item.condition }, userId, userName);
+    const ok = await markRepaired(item._docId, { itemId: item.itemId }, userId, userName);
     setSaving(false);
     if (ok) flash("Item marked as repaired!");
   }
@@ -451,24 +459,20 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     if (retireForm.recoveryValue !== "" && Number(retireForm.recoveryValue) < 0) { flashError("Recovery value cannot be negative."); return; }
     const target = showRetire;
     setSaving(true);
-    const ok = await retireItem(target._docId, {
+    const prior = await retireItem(target._docId, {
       itemId: target.itemId,
       reason: retireForm.reason,
       date: retireForm.date || today,
       notes: retireForm.notes,
       recoveryValue: retireForm.recoveryValue ? Number(retireForm.recoveryValue) : null
     }, userId, userName);
-    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
+    if (!prior) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setRetireForm({ reason:"Broken", date:"", notes:"", recoveryValue:"" });
     setSaving(false);
     setUndo({
       message: `${target.itemId} retired.`,
-      onUndo: () => updateItem(target._docId, {
-        status: target.status || 'Available',
-        disposedReason: null, disposedDate: null, disposedBy: null,
-        disposedNotes: null, recoveryValue: null,
-      }, userId, userName),
+      onUndo: () => unretireItem(target._docId, prior, userId),
     });
   }
 
@@ -495,17 +499,10 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     if (supplies.some(s => s.supplyId === id)) { flashError("A supply with that ID already exists."); return; }
     if (Number(moveSupplyForm.quantity) < 0) { flashError("Quantity cannot be negative."); return; }
     setSaving(true);
-    const ok = await moveItemToSupply(showMoveToSupply._docId, showMoveToSupply.itemId, {
+    const ok = await moveItemToSupply(showMoveToSupply._docId, {
       supplyId: id,
-      description: showMoveToSupply.description,
-      location: showMoveToSupply.location || "",
-      roomDocId: showMoveToSupply.roomDocId || "",
-      roomName: showMoveToSupply.roomName || "",
-      ministry: showMoveToSupply.ministry || "",
-      tags: showMoveToSupply.tags || [],
-      notes: showMoveToSupply.notes || "",
       quantity: Number(moveSupplyForm.quantity) || 0,
-      minQuantity: Number(moveSupplyForm.minQuantity) || 5,
+      minQuantity: parseMinQuantity(moveSupplyForm.minQuantity),
       unit: moveSupplyForm.unit || "each",
     }, userId);
     setSaving(false);
@@ -594,7 +591,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     if (item.status === ITEM_STATUS.UNDER_REPAIR) {
       acts.push(<button key="fixed" onClick={(e)=>{e.stopPropagation();handleRepaired(item);}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Mark Repaired</button>);
     }
-    if (item.status !== ITEM_STATUS.DISPOSED && canManageItem(userProfile, item)) {
+    if (item.status !== ITEM_STATUS.DISPOSED && canManageItem(userProfile)) {
       acts.push(<button key="dup" aria-label="Duplicate item" onClick={(e)=>{e.stopPropagation();openDuplicate(item);}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>⊕ Dup</button>);
       acts.push(<button key="edit" onClick={(e)=>{e.stopPropagation();openEdit(item);}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>Edit</button>);
     }
@@ -660,7 +657,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
         <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
           {activeItems.length > 0 && !bulkMode && <button aria-label="Export inventory as CSV" onClick={()=>exportItemsCSV(activeItems)} style={{ ...btnS, fontSize:13, padding:"9px 18px" }}>⬇ Export CSV</button>}
           {activeItems.length > 0 && !bulkMode && <button onClick={()=>printInventory(activeItems, config?.churchName)} style={{ ...btnS, fontSize:13, padding:"9px 18px" }}>🖨 Print</button>}
-          {activeItems.length > 0 && !bulkMode && <button aria-label="Select items for bulk actions" onClick={()=>{setBulkMode(true);setSelectedIds(new Set());}} style={{ ...btnS, fontSize:13, padding:"9px 18px" }}>☑ Select</button>}
+          {activeItems.length > 0 && !bulkMode && !showDisposed && <button aria-label="Select items for bulk actions" onClick={()=>{setBulkMode(true);setSelectedIds(new Set());}} style={{ ...btnS, fontSize:13, padding:"9px 18px" }}>☑ Select</button>}
           {!bulkMode && (isAdmin || isManager) && <button onClick={()=>{setItemForm(emptyItem);setPhotoFile(null);setPhotoPreview(null);setIdTouched(false);setActiveModal({ type:'add', item:null });}} style={btnP}>+ Add Item</button>}
         </div>
       </div>
@@ -752,15 +749,18 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
               type="checkbox"
               aria-label="Select all visible items"
               checked={displayItems.length > 0 && displayItems.every(i => selectedIds.has(i._docId))}
-              onChange={e => setSelectedIds(e.target.checked ? new Set(displayItems.map(i => i._docId)) : new Set())}
+              onChange={e => {
+                const on = e.target.checked;
+                setSelectedIds(prev => { const n = new Set(prev); displayItems.forEach(i => on ? n.add(i._docId) : n.delete(i._docId)); return n; });
+              }}
               style={{ width:15, height:15, accentColor:B.teal, cursor:"pointer" }}
             />
             <span style={{ color:"rgba(255,255,255,0.75)", fontFamily:f1, fontSize:12 }}>All</span>
           </label>
           <span style={{ color:"#fff", fontFamily:f1, fontWeight:600, fontSize:13, flex:1 }}>
-            {selectedIds.size > 0 ? `${selectedIds.size} item${selectedIds.size !== 1 ? "s" : ""} selected` : "Select items below"}
+            {selectedItems.length > 0 ? `${selectedItems.length} item${selectedItems.length !== 1 ? "s" : ""} selected${hiddenSelected ? ` (${hiddenSelected} not shown by your search or filters)` : ""}` : "Select items below"}
           </span>
-          {selectedIds.size > 0 && <>
+          {selectedItems.length > 0 && <>
             <button onClick={startBulkCheckout} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}>Check Out</button>
             <button onClick={startBulkReturn} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}><EmojiIcon emoji="↩" decorative /> Return</button>
             {locations.length > 0 && (isAdmin || isManager) && <button onClick={()=>{setBulkData(d=>({...d,newLoc:''}));setBulkModal('loc');}} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}><EmojiIcon emoji="📍" decorative /> Location</button>}
@@ -786,9 +786,9 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       </div>
 
       {/* Disposed toggle */}
-      {disposedItems.length > 0 && (
+      {(disposedItems.length > 0 || showDisposed) && (
         <div style={{ marginTop:20, textAlign:"center" }}>
-          <button onClick={()=>setShowDisposed(!showDisposed)} style={{ ...btnS, fontSize:13, color:B.textLight }}>
+          <button onClick={()=>{ exitBulkMode(); setShowDisposed(!showDisposed); }} style={{ ...btnS, fontSize:13, color:B.textLight }}>
             {showDisposed ? "← Back to active items" : `Show retired items (${disposedItems.length})`}
           </button>
         </div>
@@ -867,21 +867,24 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
 
           {/* Item History */}
           {(() => {
-            const history = activityLog.filter(l => l.itemId === showDetail.itemId);
-            if (!history.length) return null;
-            const icons = { check_out:"📤", return:"↩️", add_item:"➕", dispose:"🗑️", mark_repair:"🔧", mark_repaired:"✅" };
-            const labels = { check_out:"Checked Out", return:"Returned", add_item:"Added", dispose:"Retired", mark_repair:"Sent to Repair", mark_repaired:"Repair Complete" };
+            if (!history.rows.length && !history.failed && !history.loading) return null;
+            const icons = { check_out:"📤", return:"↩️", add_item:"➕", dispose:"🗑️", mark_repair:"🔧", mark_repaired:"✅", edit_item:"✏️", restore_item:"↩️" };
+            const labels = { check_out:"Checked Out", return:"Returned", add_item:"Added", dispose:"Retired", mark_repair:"Sent to Repair", mark_repaired:"Repair Complete", edit_item:"Edited", restore_item:"Restored" };
             return (
               <div style={{ marginTop:18, paddingTop:16, borderTop:"1px solid "+B.sand }}>
-                <div style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:8 }}>History ({history.length})</div>
-                <div style={{ maxHeight:200, overflowY:"auto", borderRadius:8, border:"1px solid "+B.sand }}>
-                  {history.slice(0, 50).map((l, i) => (
-                    <div key={l._docId} style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 12px", borderBottom:i<history.length-1?"1px solid "+B.sand:"none", background:i%2===0?B.white:B.warmGray }}>
+                <div style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:8 }}>History ({history.rows.length})</div>
+                {history.loading && <p style={{ fontSize:12, color:B.textLight, margin:"0 0 8px" }}>Loading history…</p>}
+                {history.failed && <p style={{ fontSize:12, color:B.textLight, margin:"0 0 8px" }}>Older history could not be loaded.</p>}
+                <div style={{ maxHeight:200, overflowY:"auto", borderRadius:8, border:history.rows.length ? "1px solid "+B.sand : "none" }}>
+                  {history.rows.map((l, i) => (
+                    <div key={l._docId} style={{ display:"flex", alignItems:"center", gap:10, padding:"8px 12px", borderBottom:i<history.rows.length-1?"1px solid "+B.sand:"none", background:i%2===0?B.white:B.warmGray }}>
                       <EmojiIcon emoji={icons[l.action]||"📋"} decorative style={{ fontSize:14, flexShrink:0 }} />
                       <div style={{ flex:1, minWidth:0 }}>
                         <span style={{ fontSize:12, fontWeight:600, color:B.textDark }}>{labels[l.action]||l.action.replace(/_/g," ")}</span>
                         {l.details?.person && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.person}</span>}
                         {l.details?.condition && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.condition}</span>}
+                        {l.action === 'edit_item' && l.details?.location && <span style={{ fontSize:12, color:B.textMid }}> · moved to {l.details.location}</span>}
+                        {l.details?.previousItemId && <span style={{ fontSize:12, color:B.textMid }}> · was {l.details.previousItemId}</span>}
                         <span style={{ fontSize:11, color:B.textLight }}> · {l.performedByName}</span>
                       </div>
                       <span style={{ fontSize:11, color:B.textLight, flexShrink:0 }}>{l.timestamp?.split("T")[0]}</span>
@@ -903,10 +906,10 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
             <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
               {itemActions(showDetail)}
               <button onClick={()=>printLabel(showDetail, config?.churchName)} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>🖨 Print Label</button>
-              {canManageItem(userProfile, showDetail) && showDetail.status !== ITEM_STATUS.DISPOSED && (
+              {canManageItem(userProfile) && showDetail.status !== ITEM_STATUS.DISPOSED && (
                 <button aria-label="Duplicate item" onClick={()=>openDuplicate(showDetail)} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>⊕ Duplicate</button>
               )}
-              {canManageItem(userProfile, showDetail) && showDetail.status !== ITEM_STATUS.DISPOSED && (
+              {canManageItem(userProfile) && showDetail.status !== ITEM_STATUS.DISPOSED && (
                 <button onClick={()=>{setRetireForm({ reason:"Broken", date:today, notes:"", recoveryValue:"" });setActiveModal({ type:'retire', item:showDetail });}} style={{ ...btnD, padding:"6px 14px", fontSize:12 }}>Retire</button>
               )}
               {isAdmin && (
@@ -1228,13 +1231,13 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       </Modal>
 
       {/* ═══ BULK LOCATION MODAL ═══ */}
-      <Modal open={bulkModal === 'loc'} onClose={()=>setBulkModal(null)} title={`Change Location (${selectedIds.size} item${selectedIds.size !== 1 ? "s" : ""})`}>
+      <Modal open={bulkModal === 'loc'} onClose={()=>setBulkModal(null)} title={`Change Location (${selectedItems.length} item${selectedItems.length !== 1 ? "s" : ""})`}>
         <FF label="Move to Location"><select style={inp} value={bulkNewLoc} onChange={e=>setBulkData(d=>({...d,newLoc:e.target.value}))}>
           <option value="">— Select location —</option>
           {locations.map(l => <option key={l} value={l}>{l}</option>)}
         </select></FF>
         <button onClick={handleBulkLocation} disabled={saving||!bulkNewLoc} style={{ ...btnP, width:"100%", opacity:(saving||!bulkNewLoc)?.5:1, marginTop:4 }}>
-          {saving ? "Moving..." : `Move ${selectedIds.size} Item${selectedIds.size !== 1 ? "s" : ""}`}
+          {saving ? "Moving..." : `Move ${selectedItems.length} Item${selectedItems.length !== 1 ? "s" : ""}`}
         </button>
       </Modal>
 

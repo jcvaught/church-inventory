@@ -15,7 +15,7 @@ Reviewers: Codex, Gemini.
 - **Owner decision 2026-12-24:** an item returned "Damaged" goes to Under Repair.
   Mark Repaired then sets condition back to Good.
 
-## Batch 1 — wrong results (next; web only, no rules change)
+## Batch 1 — wrong results (built 2026-12-24; web only, no rules change)
 
 1. **Double checkout.** Make check out, return, send to repair, mark repaired and
    retire transactions that check the current status first. The second person is
@@ -39,11 +39,8 @@ Reviewers: Codex, Gemini.
    digests and Insights.
 6. **Supply use** is refused inside the transaction when stock is short, so the log
    cannot overstate use.
-7. **Managers** choose only from ministries they manage, and must choose one;
-   a manager with none assigned does not see Add. Bulk
-   Location skips items they cannot manage. Existing no-ministry records stay
-   admin-only.
-
+7. **Managers** edit, duplicate and retire every item and supply (owner decision,
+   DEC-2026-026, replacing the earlier "pick a managed ministry" idea).
 8. **Reservations and Coordination** use `FlashToast`. A reservation checkout does not
    claim success when the reservation update fails, and a bundle with failures shows
    an error and stays open.
@@ -89,6 +86,9 @@ width; `npm run lint`, `npm run build`, unit tests; Codex and Gemini on the diff
 then confirm the change is live.
 
 ## Out of scope
+
+The Accountability hub's chain of custody still filters the latest 100 activity rows;
+it can adopt `useRecordHistory` later.
 
 D-3 (members may only add/subtract stock) needs a rules change and stays with
 COH-005. Saves made while offline still wait for the connection.

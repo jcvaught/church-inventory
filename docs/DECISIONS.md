@@ -1281,3 +1281,19 @@ nothing (`src/useFirestore.js:311`).
 - Consequences: admins lose the ✏️ on others' comments; no UI edits a member's
   name any more (fix by script). Rollback: revert the rules deploy — the client
   shapes are valid under both rule sets.
+
+### DEC-2026-026 — Managers may edit every item and supply
+
+- Date: 2026-12-24
+- Status: Accepted
+- Deciders: Owner
+- Related tasks/docs: COH-018; `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`
+- Context: the app hid Edit, Duplicate and Retire from managers outside their
+  `managedMinistries`, and on anything with no ministry. Managers could still add
+  such records and then not edit them, and could bulk-move any item. Firestore rules
+  never enforced the limit.
+- Decision: managers edit, duplicate and retire every item and supply.
+- Unchanged: deleting items/supplies and correcting a stock count stay admin-only in
+  the app; `managedMinistries` still scopes reservation approvals.
+- Consequences: a church cannot limit a manager to one ministry's equipment. No rules
+  change was needed.

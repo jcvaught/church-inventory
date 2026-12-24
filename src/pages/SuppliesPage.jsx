@@ -8,6 +8,8 @@ import { FF } from '../components/primitives/FF.jsx';
 import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportSuppliesCSV } from '../utils/csv.js';
+import { parseMinQuantity } from '../lib/itemTransitions.js';
+import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { canManageSupply } from '../utils/roleHelpers.js';
 
 function generateId(description, existingIds) {
@@ -26,7 +28,7 @@ function generateId(description, existingIds) {
 }
 
 export function SuppliesPage({ store, userProfile }) {
-  const { supplies, settings, activityLog, items, rooms, addSupply, moveSupplyToItem, updateSupply, useSupply, restockSupply, deleteSupply, updateSettings } = store;
+  const { supplies, settings, items, rooms, addSupply, moveSupplyToItem, updateSupply, useSupply, restockSupply, deleteSupply, updateSettings } = store;
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const isMobile = useContext(MobileCtx);
 
@@ -39,8 +41,12 @@ export function SuppliesPage({ store, userProfile }) {
   // Modals
   const [showAdd, setShowAdd] = useState(false);
   const [showEditSupply, setShowEditSupply] = useState(null); // supply object
-  const [showUse, setShowUse] = useState(null);      // supply object
-  const [showRestock, setShowRestock] = useState(null); // supply object
+  const [useTarget, setShowUse] = useState(null);
+  const [restockTarget, setShowRestock] = useState(null);
+  // Follow the live record, so the dialogs show stock as it is now, not as it was when opened.
+  const liveSupply = (target) => target && (supplies.find(s => s._docId === target._docId) || target);
+  const showUse = liveSupply(useTarget);
+  const showRestock = liveSupply(restockTarget);
   const [showHistory, setShowHistory] = useState(null); // supply object
   const [showDetail, setShowDetail] = useState(null);   // supply object (read-only)
 
@@ -81,6 +87,8 @@ export function SuppliesPage({ store, userProfile }) {
   const [showMoveToItem, setShowMoveToItem] = useState(null);
   const [moveItemForm, setMoveItemForm] = useState({ itemId: "", notes: "" });
 
+
+  const history = useRecordHistory(store, showHistory, showHistory?.supplyId);
 
   useEffect(() => { localStorage.setItem("sup_locationFilter", locationFilter); }, [locationFilter]);
   useEffect(() => { localStorage.setItem("sup_spaceFilter", spaceFilter); }, [spaceFilter]);
@@ -157,7 +165,7 @@ export function SuppliesPage({ store, userProfile }) {
       roomName: supForm.roomName || "",
       ministry: supForm.ministry,
       quantity: Number(supForm.quantity) || 0,
-      minQuantity: Number(supForm.minQuantity) || 5,
+      minQuantity: parseMinQuantity(supForm.minQuantity),
       unit: supForm.unit || "each",
       tags: supForm.tags || []
     }, userId, userName);
@@ -182,7 +190,7 @@ export function SuppliesPage({ store, userProfile }) {
       roomDocId: editSupForm.roomDocId || "",
       roomName: editSupForm.roomName || "",
       ministry: editSupForm.ministry,
-      minQuantity: Number(editSupForm.minQuantity) || 5,
+      minQuantity: parseMinQuantity(editSupForm.minQuantity),
       unit: editSupForm.unit || "each",
       tags: editSupForm.tags || []
     };
@@ -246,18 +254,7 @@ export function SuppliesPage({ store, userProfile }) {
     if (id.length < 3) { flashError("Item ID must be at least 3 characters."); return; }
     if (items.some(i => i.itemId === id)) { flashError("An item with that ID already exists."); return; }
     setSaving(true);
-    const ok = await moveSupplyToItem(showMoveToItem._docId, showMoveToItem.supplyId, {
-      itemId: id,
-      description: showMoveToItem.description,
-      location: showMoveToItem.location || "",
-      roomDocId: showMoveToItem.roomDocId || "",
-      roomName: showMoveToItem.roomName || "",
-      ministry: showMoveToItem.ministry || "",
-      status: "Available",
-      condition: "Good",
-      tags: showMoveToItem.tags || [],
-      notes: moveItemForm.notes || showMoveToItem.notes || "",
-    }, userId);
+    const ok = await moveSupplyToItem(showMoveToItem._docId, { itemId: id, notes: moveItemForm.notes }, userId);
     setSaving(false);
     if (!ok) return;
     setShowMoveToItem(null);
@@ -268,7 +265,7 @@ export function SuppliesPage({ store, userProfile }) {
   // semantics + status word in the aria-label so screen-reader users hear
   // "Out of stock"/"Low stock"/"In stock" instead of just the colored fill.
   function StockBar({ quantity, minQuantity }) {
-    const pct = minQuantity > 0 ? Math.min(100, (quantity / (minQuantity * 2)) * 100) : 100;
+    const pct = minQuantity > 0 ? Math.min(100, (quantity / (minQuantity * 2)) * 100) : quantity > 0 ? 100 : 0;
     const isLow = quantity <= minQuantity;
     const isEmpty = quantity === 0;
     const statusWord = isEmpty ? 'Out of stock' : isLow ? 'Low stock' : 'In stock';
@@ -400,7 +397,7 @@ export function SuppliesPage({ store, userProfile }) {
                   )}
                 </div>
 
-                <StockBar quantity={s.quantity || 0} minQuantity={s.minQuantity || 5} />
+                <StockBar quantity={s.quantity || 0} minQuantity={s.minQuantity ?? 5} />
 
                 {s.tags?.length > 0 && (
                   <div style={{ display:"flex", flexWrap:"wrap", gap:4, marginTop:8 }}>
@@ -410,12 +407,12 @@ export function SuppliesPage({ store, userProfile }) {
 
                 <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginTop:12, gap:8 }}>
                   <span style={{ fontSize:11, color:B.textLight, fontFamily:f1, minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                    Min: {s.minQuantity || 5} {s.unit || "each"}
+                    Min: {s.minQuantity ?? 5} {s.unit || "each"}
                     {s.lastRestocked && ` · Restocked ${s.lastRestocked.split("T")[0]}`}
                   </span>
                   <div style={{ display:"flex", gap:6, flexShrink:0 }} onClick={e=>e.stopPropagation()}>
                     <button onClick={()=>setShowHistory(s)} style={{ ...btnS, padding:"5px 12px", fontSize:11 }}>History</button>
-                    {canManageSupply(userProfile, s) && <button onClick={()=>{setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity||5, unit:s.unit||"each", tags:s.tags||[] });setShowEditSupply(s);}} style={{ ...btnS, padding:"5px 12px", fontSize:11 }}>Edit</button>}
+                    {canManageSupply(userProfile) && <button onClick={()=>{setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity??5, unit:s.unit||"each", tags:s.tags||[] });setShowEditSupply(s);}} style={{ ...btnS, padding:"5px 12px", fontSize:11 }}>Edit</button>}
                     <button onClick={()=>{setUseForm({ qty:"1", purpose:"" });setShowUse(s);}} style={{ ...btnS, padding:"5px 12px", fontSize:11 }}>Use</button>
                     <button onClick={()=>{setRestockForm({ qty:"", source:"" });setShowRestock(s);}} style={{ ...btnP, padding:"5px 12px", fontSize:11 }}>Restock</button>
                     {isAdmin && <button onClick={()=>handleDelete(s)} style={{ ...btnD, padding:"5px 12px", fontSize:11 }}>Delete</button>}
@@ -561,13 +558,15 @@ export function SuppliesPage({ store, userProfile }) {
       {/* ═══ SUPPLY HISTORY MODAL ═══ */}
       <Modal open={!!showHistory} onClose={()=>setShowHistory(null)} title={`History: ${showHistory?.description||""}`}>
         {showHistory && (() => {
-          const supplyLog = activityLog.filter(l => l.itemId === showHistory.supplyId);
-          const icons = { add_supply:"➕", use_supply:"📉", restock:"📦" };
-          const labels = { add_supply:"Added", use_supply:"Used", restock:"Restocked" };
+          const supplyLog = history.rows;
+          const icons = { add_supply:"➕", edit_supply:"✏️", use_supply:"📉", restock:"📦" };
+          const labels = { add_supply:"Added", edit_supply:"Edited", use_supply:"Used", restock:"Restocked" };
           return supplyLog.length === 0
-            ? <p style={{ color:B.textLight, fontSize:14, textAlign:"center", padding:20 }}>No history yet.</p>
-            : <div style={{ maxHeight:400, overflowY:"auto", borderRadius:8, border:"1px solid "+B.sand }}>
-                {supplyLog.slice(0, 100).map((l, i) => (
+            ? <p style={{ color:B.textLight, fontSize:14, textAlign:"center", padding:20 }}>{history.loading ? "Loading history…" : history.failed ? "History could not be loaded." : "No history yet."}</p>
+            : <>
+              {(history.failed || history.loading) && <p style={{ fontSize:12, color:B.textLight, margin:"0 0 8px" }}>{history.failed ? "Older history could not be loaded." : "Loading older history…"}</p>}
+              <div style={{ maxHeight:400, overflowY:"auto", borderRadius:8, border:"1px solid "+B.sand }}>
+                {supplyLog.map((l, i) => (
                   <div key={l._docId} style={{ display:"flex", alignItems:"center", gap:10, padding:"10px 14px", borderBottom:i<supplyLog.length-1?"1px solid "+B.sand:"none", background:i%2===0?B.white:B.warmGray }}>
                     <span style={{ fontSize:16, flexShrink:0 }}>{icons[l.action]||"📋"}</span>
                     <div style={{ flex:1, minWidth:0 }}>
@@ -581,7 +580,8 @@ export function SuppliesPage({ store, userProfile }) {
                     <span style={{ fontSize:11, color:B.textLight, flexShrink:0 }}>{l.timestamp?.split("T")[0]}</span>
                   </div>
                 ))}
-              </div>;
+              </div>
+            </>;
         })()}
       </Modal>
 
@@ -597,7 +597,7 @@ export function SuppliesPage({ store, userProfile }) {
                 <div style={{ background:B.warmGray, borderRadius:10, padding:"12px 16px" }}>
                   <div style={{ fontSize:11, fontWeight:600, color:B.textLight, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:4 }}>Current Stock</div>
                   <div style={{ fontSize:22, fontWeight:700, color: isEmpty ? B.red : isLow ? "#96750E" : B.navy }}>{s.quantity ?? 0}</div>
-                  <div style={{ fontSize:12, color:B.textMid }}>{s.unit || "each"} · Min: {s.minQuantity || 5}</div>
+                  <div style={{ fontSize:12, color:B.textMid }}>{s.unit || "each"} · Min: {s.minQuantity ?? 5}</div>
                 </div>
                 <div style={{ background:B.warmGray, borderRadius:10, padding:"12px 16px" }}>
                   <div style={{ fontSize:11, fontWeight:600, color:B.textLight, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:4 }}>Supply ID</div>
@@ -605,7 +605,7 @@ export function SuppliesPage({ store, userProfile }) {
                   {isLow && <div style={{ fontSize:11, fontWeight:700, color: isEmpty ? B.red : "#96750E", marginTop:4 }}>{isEmpty ? "OUT OF STOCK" : "LOW STOCK"}</div>}
                 </div>
               </div>
-              <StockBar quantity={s.quantity || 0} minQuantity={s.minQuantity || 5} />
+              <StockBar quantity={s.quantity || 0} minQuantity={s.minQuantity ?? 5} />
               <div style={{ marginTop:16, display:"flex", flexDirection:"column", gap:8 }}>
                 {s.location && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Location</span><span style={{ color:B.textDark }}>{s.location}</span></div>}
                 {s.roomName && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Space</span><span style={{ color:B.textDark }}>🏛️ {s.roomName}</span></div>}
@@ -616,7 +616,7 @@ export function SuppliesPage({ store, userProfile }) {
               </div>
               <div style={{ display:"flex", gap:8, marginTop:20, flexWrap:"wrap" }} onClick={e=>e.stopPropagation()}>
                 <button onClick={()=>{setShowDetail(null);setShowHistory(s);}} style={{ ...btnS, flex:1, minWidth:80 }}>History</button>
-                {canManageSupply(userProfile, s) && <button onClick={()=>{setShowDetail(null);setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity||5, unit:s.unit||"each", tags:s.tags||[] });setShowEditSupply(s);}} style={{ ...btnS, flex:1, minWidth:80 }}>Edit</button>}
+                {canManageSupply(userProfile) && <button onClick={()=>{setShowDetail(null);setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity??5, unit:s.unit||"each", tags:s.tags||[] });setShowEditSupply(s);}} style={{ ...btnS, flex:1, minWidth:80 }}>Edit</button>}
                 <button onClick={()=>{setShowDetail(null);setUseForm({ qty:"1", purpose:"" });setShowUse(s);}} style={{ ...btnS, flex:1, minWidth:80 }}>Use</button>
                 <button onClick={()=>{setShowDetail(null);setRestockForm({ qty:"", source:"" });setShowRestock(s);}} style={{ ...btnP, flex:1, minWidth:80 }}>Restock</button>
               </div>
@@ -647,7 +647,7 @@ export function SuppliesPage({ store, userProfile }) {
       {/* ═══ RESTOCK MODAL ═══ */}
       <Modal open={!!showRestock} onClose={()=>setShowRestock(null)} title={`Restock: ${showRestock?.description||""}`}>
         <div style={{ background:B.warmGray, borderRadius:10, padding:"12px 16px", marginBottom:16, fontSize:13, color:B.textMid }}>
-          Current stock: <strong>{showRestock?.quantity || 0}</strong> {showRestock?.unit || "each"} · Min: {showRestock?.minQuantity || 5}
+          Current stock: <strong>{showRestock?.quantity || 0}</strong> {showRestock?.unit || "each"} · Min: {showRestock?.minQuantity ?? 5}
         </div>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
           <FF label="Quantity to Add"><input style={inp} type="number" min="1" value={restockForm.qty} onChange={e=>setRestockForm({...restockForm, qty:e.target.value})} placeholder="How many?"/></FF>

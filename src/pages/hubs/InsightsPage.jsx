@@ -565,7 +565,7 @@ function LocationSection({ items, supplies, settings, isMobile }) {
                     <span key="id" style={{ fontFamily: 'monospace', fontSize: 12 }}>{s.supplyId}</span>,
                     s.description,
                     <span key="qty" style={{ color: s.quantity <= s.minQuantity ? B.red : B.teal, fontWeight: 600 }}>{s.quantity} {s.unit || ''}</span>,
-                    s.minQuantity || '—',
+                    s.minQuantity ?? '—',
                     s.ministry || <span key="ministry" style={{ color: B.textLight }}>—</span>,
                   ])}
                 />
