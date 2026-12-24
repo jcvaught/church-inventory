@@ -6,6 +6,15 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-23 — AI summaries are opt-in per church; Privacy Policy names Anthropic
+
+The dashboard's "What needs attention" panel sent flagged records to Anthropic whenever an admin opened the dashboard, for every
+church, with no setting and no mention in the Privacy Policy. Owner decision: opt-in. `config/settings.aiSummaryEnabled` is the master
+switch; when unset, a church that already had `attentionDigestEnabled` on (FXCC, Hopeful Trails) counts as on. Rule:
+`src/lib/aiConsent.js` + server twin `functions/lib/aiConsent.js`, enforced in `getAttentionDigest` and `sendWeeklyAttentionDigest`.
+Settings → Church Settings → AI Summaries turns it off (and the email with it). Existing admins see a dismissible dashboard notice
+(`AiPrivacyNotice.jsx`); accounts created from 2026-12-24 do not. Photo identification is unchanged (runs only on request).
+
 ## 2026-12-23 — Wording review of every remaining email; Help page matches what is sent
 
 Owner-approved copy changes across 13 emails. Fixed: names containing `&` showed as `&amp;` in the new-member subject and the

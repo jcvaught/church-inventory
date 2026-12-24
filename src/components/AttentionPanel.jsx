@@ -14,7 +14,10 @@ const PRIORITY = {
   low:    { color: B.teal, label: 'FYI' },
 };
 
-export function AttentionPanel() {
+// `enabled` = the church agreed to AI summaries (src/lib/aiConsent.js). The server
+// enforces the same rule; when off, this panel makes no call at all.
+export function AttentionPanel({ enabled, updateSettings }) {
+  const [turningOn, setTurningOn] = useState(false);
   const [state, setState] = useState({ status: 'loading', payload: null, error: '' });
   const [refreshing, setRefreshing] = useState(false);
 
@@ -31,7 +34,14 @@ export function AttentionPanel() {
     }
   }, []);
 
-  useEffect(() => { load(false); }, [load]);
+  // The settings listener flips `enabled` before the write reaches the server, so
+  // wait for the write (turningOn) or the server would still answer "off".
+  useEffect(() => { if (enabled && !turningOn) load(false); }, [enabled, turningOn, load]);
+
+  async function turnOn() {
+    setTurningOn(true);
+    try { await updateSettings({ aiSummaryEnabled: true }); } finally { setTurningOn(false); }
+  }
 
   const { status, payload, error } = state;
   const generatedLabel = payload?.generatedAt
@@ -44,23 +54,35 @@ export function AttentionPanel() {
         <h3 style={{ margin: 0, fontFamily: f1, fontSize: 16, fontWeight: 700, color: B.navy }}>
           <EmojiIcon emoji="✨" decorative /> What needs attention this week
         </h3>
-        <button
+        {enabled && <button
           onClick={() => load(true)}
           disabled={refreshing || status === 'loading'}
           style={{ background: 'none', border: '1px solid ' + B.sand, borderRadius: 8, padding: '5px 12px', fontSize: 12, fontWeight: 600, fontFamily: f1, color: B.textMid, cursor: refreshing ? 'default' : 'pointer', opacity: refreshing ? 0.6 : 1 }}>
           {refreshing ? 'Refreshing…' : '↻ Refresh'}
-        </button>
+        </button>}
       </div>
 
-      {status === 'loading' && (
+      {!enabled && (
+        <>
+          <p style={{ fontSize: 14, color: B.textMid, fontFamily: f2, margin: '0 0 12px', lineHeight: 1.5 }}>
+            Get a short weekly AI summary of overdue work, expiring compliance items, low supplies, unfilled jobs, and contractor hours. To write it, flagged records, which can include people&rsquo;s names, are sent to Anthropic (Claude). Nothing is sent unless you turn this on. <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: B.teal }}>Privacy Policy</a>
+          </p>
+          <button onClick={turnOn} disabled={turningOn}
+            style={{ background: B.teal, color: B.white, border: 'none', borderRadius: 8, padding: '8px 16px', fontSize: 13, fontWeight: 600, fontFamily: f1, cursor: 'pointer' }}>
+            {turningOn ? 'Turning on…' : 'Turn on'}
+          </button>
+        </>
+      )}
+
+      {enabled && status === 'loading' && (
         <p style={{ fontSize: 13, color: B.textLight, fontFamily: f2, margin: 0 }}>Reading across your hubs…</p>
       )}
 
-      {status === 'error' && (
+      {enabled && status === 'error' && (
         <p style={{ fontSize: 13, color: B.red, fontFamily: f2, margin: 0 }}>{error}</p>
       )}
 
-      {status === 'ready' && payload && (
+      {enabled && status === 'ready' && payload && (
         <>
           {payload.summary && (
             <p style={{ fontSize: 14, color: B.textDark, fontFamily: f2, margin: '0 0 12px', lineHeight: 1.5 }}>{payload.summary}</p>

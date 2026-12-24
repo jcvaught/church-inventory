@@ -1,3 +1,4 @@
+import { aiSummaryAllowed } from '../lib/aiConsent.js';
 import { useState, useEffect, useContext, useCallback } from 'react';
 import { B, f1, f2, inp, btnP, btnS } from '../components/brand/tokens.js';
 import { MobileCtx } from '../hooks/useMobile.js';
@@ -786,15 +787,28 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
           </div>
 
           <div style={{ marginTop:22, paddingTop:18, borderTop:'1px solid '+B.sand }}>
+            <div style={{ fontSize:12, color:B.textLight, fontWeight:600, textTransform:'uppercase', letterSpacing:.8, fontFamily:f1, marginBottom:4 }}>AI Summaries</div>
+            <label style={{ display:'flex', alignItems:'flex-start', gap:10, cursor:'pointer', fontSize:14, fontFamily:f2, color:B.textDark }}>
+              <input type="checkbox" style={{ marginTop:3 }}
+                checked={aiSummaryAllowed(settings)}
+                onChange={(e) => updateSettings(e.target.checked ? { aiSummaryEnabled: true } : { aiSummaryEnabled: false, attentionDigestEnabled: false })} />
+              <span><strong>Allow AI summaries</strong> — shows &ldquo;What needs attention this week&rdquo; on admins&rsquo; dashboards. Flagged records, which can include people&rsquo;s names, are sent to Anthropic (Claude) to write it. Turning this off also stops the weekly email version.</span>
+            </label>
+          </div>
+
+          <div style={{ marginTop:22, paddingTop:18, borderTop:'1px solid '+B.sand }}>
               <div style={{ fontSize:12, color:B.textLight, fontWeight:600, textTransform:'uppercase', letterSpacing:.8, fontFamily:f1, marginBottom:4 }}>Weekly Email Digests</div>
               <div style={{ fontSize:13, color:B.textMid, fontFamily:f2, marginBottom:12 }}>
                 Emailed to admins every Monday morning (your church's timezone). Sent only when there's something to report.
               </div>
               <label style={{ display:'flex', alignItems:'flex-start', gap:10, marginBottom:10, cursor:'pointer', fontSize:14, fontFamily:f2, color:B.textDark }}>
                 <input type="checkbox" style={{ marginTop:3 }}
-                  checked={settings?.attentionDigestEnabled === true}
-                  onChange={(e) => updateSettings({ attentionDigestEnabled: e.target.checked })} />
-                <span><strong>What needs attention this week</strong> — an AI summary across overdue work, expiring compliance, low stock, unfilled shifts, and contractor schedule/payments.</span>
+                  checked={settings?.attentionDigestEnabled === true && aiSummaryAllowed(settings)}
+                  onChange={(e) => updateSettings(e.target.checked
+                    ? { attentionDigestEnabled: true, aiSummaryEnabled: true }
+                    // Keep the dashboard summary as it was; only the email stops.
+                    : { attentionDigestEnabled: false, aiSummaryEnabled: aiSummaryAllowed(settings) })} />
+                <span><strong>What needs attention this week</strong> — an AI summary across overdue work, expiring compliance, low stock, unfilled shifts, and contractor schedule/payments. Turning this on also allows AI summaries.</span>
               </label>
               {hasInsightsHub && (
                 <label style={{ display:'flex', alignItems:'flex-start', gap:10, marginBottom:10, cursor:'pointer', fontSize:14, fontFamily:f2, color:B.textDark }}>

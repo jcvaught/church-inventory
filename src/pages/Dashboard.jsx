@@ -9,9 +9,12 @@ import { localDateStr } from '../utils/date.js';
 import { actionLabels, actionIcons } from '../utils/activityLabels.js';
 import { EmojiIcon } from '../components/primitives/EmojiIcon.jsx';
 import { AttentionPanel } from '../components/AttentionPanel.jsx';
+import { AiPrivacyNotice } from '../components/AiPrivacyNotice.jsx';
+import { aiSummaryAllowed } from '../lib/aiConsent.js';
 
 export function Dashboard({ store, userProfile, canSeeJobHub }) {
-  const { items, supplies, activityLog, reservations, jobAnnouncements } = store;
+  const { items, supplies, activityLog, reservations, jobAnnouncements, settings, updateSettings } = store;
+  const summariesOn = aiSummaryAllowed(settings);
   const isMobile = useContext(MobileCtx);
   // Audit 2026-05-24 Phase 3: stat grid is 2-col on phone, 3-col on tablet
   // (avoids 5 cramped tiles in ~700px), 5-col on desktop.
@@ -70,7 +73,8 @@ export function Dashboard({ store, userProfile, canSeeJobHub }) {
   return (
     <div>
       <h2 style={{ fontFamily:f1, fontSize:22, fontWeight:700, color:B.navy, margin:"0 0 20px" }}>Dashboard</h2>
-      {isAdmin && <AttentionPanel />}
+      {isAdmin && <AiPrivacyNotice userProfile={userProfile} summariesOn={summariesOn} />}
+      {isAdmin && <AttentionPanel enabled={summariesOn} updateSettings={updateSettings} />}
 
       <div style={{ display:"grid", gridTemplateColumns:statCols, gap:14, marginBottom:24 }}>
         <Stat label="Total Items" value={counts.total} icon="📦"/>

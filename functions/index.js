@@ -9,6 +9,7 @@ const { getMessaging } = require('firebase-admin/messaging');
 const { shiftsToOccurrences, reservationsToOccurrences, maintenanceToOccurrences, buildCalendar } = require('./lib/occurrences');
 const { calculateNextDue } = require('./lib/recurrence');
 const { buildDigestSignals, digestVisibleTasks, isDigestCacheUsable, DIGEST_POLICY_VERSION } = require('./lib/attention');
+const { aiSummaryAllowed } = require('./lib/aiConsent');
 const { syncShepherdPeople, setPcoElderAssignment, buildElderDigest } = require('./lib/shepherd');
 const { resolveRoster, buildNormalizer, validateRoster, accessEmails } = require('./lib/roster');
 const { archiveCutoffISO, evaluateArchiveCandidate } = require('./lib/archiveEligibility');
@@ -3023,6 +3024,14 @@ exports.getAttentionDigest = onCall({ cors: true, secrets: [ANTHROPIC_API_KEY] }
   if (user.role !== 'admin') throw new HttpsError('permission-denied', 'Admins only.');
   const churchId = user.churchId;
 
+  // Opt-in: no church's records go to Anthropic until it turns summaries on. A
+  // failed settings read throws, so this fails closed. The payload keeps the
+  // digest shape so a tab opened before this change renders it as plain text.
+  const settings = (await db.doc(`churches/${churchId}/config/settings`).get()).data();
+  if (!aiSummaryAllowed(settings)) {
+    return { disabled: true, empty: true, summary: 'AI summaries are off for your church. Reload the page to turn them on.', items: [] };
+  }
+
   const churchSnap = await db.doc(`churches/${churchId}`).get();
   const churchName = churchSnap.data()?.churchName || 'your church';
   const tz = await getChurchTimeZone(db, churchId, {});
@@ -3049,7 +3058,7 @@ exports.sendWeeklyAttentionDigest = onSchedule({ schedule: '0 * * * *', timeZone
     let settings;
     try { settings = (await db.doc(`churches/${churchId}/config/settings`).get()).data() || {}; }
     catch (err) { console.error('sendWeeklyAttentionDigest: settings read failed', { churchId, err: err.message }); continue; }
-    if (settings.attentionDigestEnabled !== true) continue;
+    if (settings.attentionDigestEnabled !== true || !aiSummaryAllowed(settings)) continue;
 
     const parts = localPartsFor(await getChurchTimeZone(db, churchId, tzCache));
     if (!(parts.weekday === 1 && parts.hour === 8)) continue; // church-local Monday 8am

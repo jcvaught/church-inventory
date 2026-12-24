@@ -66,6 +66,12 @@ The **server** `Sentry.init` in `functions/index.js` gates `enabled: !isTest` wh
 
 `sendJobReminders` (8am), `sendNewJobsDigest` (noon), `sendTaskDueReminders` (Mon 8am), `sendWeeklyInsightsDigest` (Mon 8am), `sendWeeklyComplianceDigest` (Mon 8am), and `sendWeeklyAttentionDigest` (Mon 8am) all use `schedule: '0 * * * *'` (hourly), NOT a once-a-day cron (2026-06-05; the three weekly digests added 2026-06-07 — they iterate `churches` and gate per-church, no collectionGroup). Each iterates the candidate docs, resolves the owning church's `config/settings.timeZone` (default `America/Chicago` via `getChurchTimeZone`), and **only acts on a church when `localPartsFor(tz).hour` (and weekday, for the weekly digest) matches the target** — so every church gets its send at its own local wall-clock time. "Today" / the week window / idempotency stamps are computed **per church** inside the loop, never once at the top. The hourly heartbeats are why those three are `cadence: 'hourly'` in `SCHEDULED_JOB_REGISTRY`. The collection-group queries widen to a ±1-day (reminders/digest) or [−91,+7]-day (task digest) **UTC** window via `utcYmdOffset()` so they cover "today" in every US zone; the exact church-local date match happens in the loop. If you see "the cron runs 24×/day," that's intended — the hour-gate makes it a no-op for all but the matching hour. `closePastJobs`, `processTrialExpirations`, and `generateRecurringTemplateTasks` are still plain daily Central crons (not timezone-sensitive). Timezone is set per church in Settings → Church Settings (admin only).
 
+### 🔴 No church records go to Anthropic without `aiSummaryAllowed(settings)`
+
+AI summaries are opt-in per church (owner decision 2026-12-23), and the Privacy Policy says so. Any new code
+that sends church records to an AI provider must check `lib/aiConsent.js` first and be named in
+`src/components/legal/PrivacyBody.jsx`. Tests: `test/handlers/aiConsent.test.mjs`.
+
 ### 🟡 A freshly deployed Firestore trigger does not fire immediately
 
 Measured 2026-09-06 deploying COH-008's `cleanupWorkItemBacklinks`. `Deploy
