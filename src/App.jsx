@@ -728,14 +728,14 @@ function AppShell({ authHook }) {
       clearTimeout(t);
     };
   }, [menuOpen]);
-  const [initialItemId] = useState(() => new URLSearchParams(window.location.search).get('item'));
   const [onboardingStep, setOnboardingStep] = useState(0);
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [showScanner, setShowScanner] = useState(false);
-  const [scannedItemId, setScannedItemId] = useState(null);
+  // The item to open: from a ?item= link, a scan or global search. ItemsPage clears it once used.
+  const [scannedItemId, setScannedItemId] = useState(() => new URLSearchParams(window.location.search).get('item'));
 
   useEffect(() => {
-    if (initialItemId) {
+    if (scannedItemId) {
       window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
@@ -1027,7 +1027,6 @@ function AppShell({ authHook }) {
             jobsInitialView={jobsInitialView}
             canSeeShepherd={canSeeShepherd}
             isElder={isElder}
-            initialItemId={initialItemId}
             scannedItemId={scannedItemId}
             onScannedItemConsumed={() => setScannedItemId(null)}
           />

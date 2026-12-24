@@ -16,6 +16,7 @@ import { uidsOf } from './utils/taskVisibility.js';
 import { createWorkStore } from './utils/workMerge.js';
 import { taskQueryArms, mergeArchiveArms } from './utils/workQueries.js';
 import { activityLaneBounds, mergeActivityLanes } from './lib/activity-lanes.js';
+import { describeError } from './lib/saveError.js';
 import { transitionItem, isRowForRecord, mergeHistory } from './lib/itemTransitions.js';
 
 // ── Work model (unified Tasks + Maintenance) ─────────────────────────────────
@@ -101,6 +102,9 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   const [configMain, setConfigMain] = useState(null);
   const [church, setChurch] = useState(null);
   const [items, setItems] = useState([]);
+  // True once the server has answered. `loading` also ends when a listener fails, so
+  // an empty `items` alone does not mean an item is missing.
+  const [itemsLoaded, setItemsLoaded] = useState(false);
   const [supplies, setSupplies] = useState([]);
   const [activityLog, setActivityLog] = useState([]);
   const [reservations, setReservations] = useState([]);
@@ -190,7 +194,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     if (!ctx.silent) {
       setError(isMissingIndex
         ? 'This feature is temporarily unavailable while a database index finishes building. Engineering has been alerted — please try again in a few minutes.'
-        : err.message);
+        : describeError(err, ctx));
     }
   }
 
@@ -224,6 +228,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     // alone would NOT protect App's onboarding check, which runs in the same
     // commit and still sees the old loading=false.
     setLoading(true);
+    setItemsLoaded(false);
 
     // Config (config/main)
     unsubs.push(onSnapshotResilient('config:main', doc(db, 'churches', churchId, 'config', 'main'), (snap) => {
@@ -248,6 +253,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     // Items
     unsubs.push(onSnapshotResilient('items', collection(db, 'churches', churchId, 'items'), (snap) => {
       setItems(snap.docs.map(d => ({ _docId: d.id, ...d.data() })));
+      if (!snap.metadata.fromCache) setItemsLoaded(true); // offline, an empty cache answers first
       checkDone('items');
     }, (err) => { handleErr(err, { listener: true }); checkDone('items'); }));
 
@@ -768,7 +774,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   const updateSupply = useCallback(async (docId, updates, userId, _userName) => {
     try {
       await updateDoc(doc(db, 'churches', churchId, 'supplies', docId), updates);
-      await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description }, docId);
+      // `quantity` is present only when an admin corrected the count.
+      await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description, newTotal: updates.quantity }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
@@ -1907,7 +1914,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   // a rendering guard, which is cheap and harmless over an already-scoped store.
 
   return {
-    config, settings, items, supplies, activityLog, reservations, users,
+    config, settings, items, itemsLoaded, supplies, activityLog, reservations, users,
     maintenanceTickets, vendors, bundles, notificationConfig, audits,
     tasks,
     loading, error, workItemsError,

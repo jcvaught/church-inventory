@@ -4,7 +4,8 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 import { B, f1, inp, btnP, btnS, btnD } from '../components/brand/tokens.js';
 import { MobileCtx } from '../hooks/useMobile.js';
-import { Modal } from '../components/primitives/Modal.jsx';
+import { Modal, isModalOpen } from '../components/primitives/Modal.jsx';
+import { PhotoPicker } from '../components/primitives/PhotoPicker.jsx';
 import { FF } from '../components/primitives/FF.jsx';
 import { Badge } from '../components/primitives/Badge.jsx';
 import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
@@ -18,6 +19,7 @@ import { localDateStr } from '../utils/date.js';
 import { canManageItem } from '../utils/roleHelpers.js';
 import { ITEM_STATUS } from '../utils/constants.js';
 import { parseMinQuantity } from '../lib/itemTransitions.js';
+import { matchesSearch, liveFilter, locationForSpace } from '../lib/inventoryView.js';
 import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { formatPhone } from '../utils/phone.js';
 // qrcode imported dynamically in the QR-generation effect below — keeps it out of the main bundle.
@@ -37,19 +39,33 @@ function generateId(description, existingIds) {
   return prefix + '-' + String(max + 1).padStart(3, '0');
 }
 
-export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, onScannedItemConsumed }) {
-  const { items, supplies, settings, config, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, updateSettings } = store;
+const FILTER_STATUSES = [ITEM_STATUS.AVAILABLE, ITEM_STATUS.CHECKED_OUT, ITEM_STATUS.IN_USE, ITEM_STATUS.UNDER_REPAIR];
+const RETIRE_REASONS = { Broken:'Broken beyond repair', Obsolete:'Obsolete / Replaced', Lost:'Lost or Missing', Donated:'Donated', Sold:'Sold', Other:'Other' };
+const fieldLabel = { fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 };
+function DetailField({ label, wide, children }) {
+  return <div style={wide ? { gridColumn:"1/-1" } : undefined}><span style={fieldLabel}>{label}</span><div style={{ fontSize:14, marginTop:2, overflowWrap:"anywhere" }}>{children}</div></div>;
+}
+
+export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemConsumed }) {
+  const { items, itemsLoaded, supplies, settings, config, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, updateSettings } = store;
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const _isMobile = useContext(MobileCtx);
   const activeItems = useMemo(() => items.filter(i => i.status !== ITEM_STATUS.DISPOSED), [items]);
   const disposedItems = useMemo(() => items.filter(i => i.status === ITEM_STATUS.DISPOSED), [items]);
 
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState(() => localStorage.getItem('inv_statusFilter') || 'all');
-  const [locationFilter, setLocationFilter] = useState(() => localStorage.getItem('inv_locationFilter') || 'all');
-  const [spaceFilter, setSpaceFilter] = useState(() => localStorage.getItem('inv_spaceFilter') || 'all');
-  const [ministryFilter, setMinistryFilter] = useState(() => localStorage.getItem('inv_ministryFilter') || 'all');
+  const [savedStatusFilter, setStatusFilter] = useState(() => localStorage.getItem('inv_statusFilter') || 'all');
+  const [savedLocationFilter, setLocationFilter] = useState(() => localStorage.getItem('inv_locationFilter') || 'all');
+  const [savedSpaceFilter, setSpaceFilter] = useState(() => localStorage.getItem('inv_spaceFilter') || 'all');
+  const [savedMinistryFilter, setMinistryFilter] = useState(() => localStorage.getItem('inv_ministryFilter') || 'all');
   const [showDisposed, setShowDisposed] = useState(false);
+  const locations = settings?.locations || [];
+  const ministries = settings?.ministries || [];
+  const tagOptions = settings?.tags || [];
+  const statusFilter = liveFilter(savedStatusFilter, FILTER_STATUSES, 'all');
+  const locationFilter = liveFilter(savedLocationFilter, locations, 'all');
+  const spaceFilter = liveFilter(savedSpaceFilter, activeRooms.map(x => x._docId), 'all');
+  const ministryFilter = liveFilter(savedMinistryFilter, ministries, 'all');
 
   function setLocation(v) { setLocationFilter(v); localStorage.setItem('inv_locationFilter', v); }
   function setSpace(v) { setSpaceFilter(v); localStorage.setItem('inv_spaceFilter', v); }
@@ -69,7 +85,10 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   const showReturn   = activeModal?.type === 'return'   ? activeModal.item : null;
   const showRepair   = activeModal?.type === 'repair'   ? activeModal.item : null;
   const showRetire   = activeModal?.type === 'retire'   ? activeModal.item : null;
-  const showDetail   = activeModal?.type === 'detail'   ? activeModal.item : null;
+  // The detail window follows the live record; the opened copy is only for one that was deleted.
+  const openedDetail = activeModal?.type === 'detail'   ? activeModal.item : null;
+  const liveDetail   = openedDetail && items.find(i => i._docId === openedDetail._docId);
+  const showDetail   = liveDetail || openedDetail;
 
   // Bulk selection (needed in useEffect dep arrays — must be before any useEffect)
   const [bulkMode, setBulkMode] = useState(false);
@@ -93,36 +112,29 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     return () => { cancelled = true; };
   }, [showDetail?.itemId]);
 
-  // Deep-link: open item from ?item= URL param
-  const deepLinked = useRef(false);
+  // Open the item named by a camera scan, a ?item= link or global search
   useEffect(() => {
-    if (!initialItemId || deepLinked.current || !items.length) return;
-    const found = items.find(i => i.itemId === initialItemId);
-    if (found) { setActiveModal({ type: 'detail', item: found }); deepLinked.current = true; }
-  }, [initialItemId, items]);
-
-  // Scanner: open item from camera scan
-  useEffect(() => {
-    if (!scannedItemId || !items.length) return;
+    if (!scannedItemId) return;
     const found = items.find(i => i.itemId === scannedItemId);
+    if (!found && !itemsLoaded) return; // still loading or reconnecting: not missing yet
     if (found) { setActiveModal({ type: 'detail', item: found }); }
-    else { flashError(`No item found with ID "${scannedItemId}"`); }
+    else { flashError(`No item found with ID "${scannedItemId}". It may have been deleted, or its ID changed.`); }
     onScannedItemConsumed?.();
-  }, [scannedItemId, items]);
+  }, [scannedItemId, items, itemsLoaded]);
 
-  // Keyboard shortcuts: N = new item, / = focus search, Esc = close modal
+  // Keyboard shortcuts: N = new item, / = focus search, Esc = leave Select mode.
+  // An open dialog closes itself on Esc (Modal.jsx), so this must not act on that key press too.
   useEffect(() => {
     function onKeyDown(e) {
       if (e.key === 'Escape') {
-        if (bulkModal) { setBulkModal(null); return; }
-        if (bulkMode) { setBulkMode(false); setSelectedIds(new Set()); return; }
-        if (activeModal) { setActiveModal(null); return; }
+        if (bulkMode && !e.defaultPrevented && !isModalOpen()) { setBulkMode(false); setSelectedIds(new Set()); }
         return;
       }
+      if (isModalOpen()) return;
       const tag = e.target.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if ((e.key === 'n' || e.key === 'N') && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        if (!activeModal && (isAdmin || isManager)) {
+        if (isAdmin || isManager) {
           setItemForm(emptyItem); setPhotoFile(null); setPhotoPreview(null); setShowFinancial(false); setIdTouched(false); setActiveModal({ type: 'add', item: null });
         }
       }
@@ -133,7 +145,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     }
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [activeModal, bulkModal, bulkMode, isAdmin, isManager]);
+  }, [bulkMode, isAdmin, isManager]);
 
   // Forms
   const emptyItem = { itemId:"", description:"", location:"", roomDocId:"", roomName:"", ministry:"", status:ITEM_STATUS.AVAILABLE, condition:"Good", notes:"", tags:[], purchaseDate:"", purchasePrice:"", warrantyExpiry:"", estimatedValue:"" };
@@ -155,35 +167,33 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   const [identifying, setIdentifying] = useState(false);
   const searchRef = useRef(null);
 
-  const locations = settings?.locations || [];
-  const ministries = settings?.ministries || [];
-  const tagOptions = settings?.tags || [];
   const userId = userProfile?.id || userProfile?.uid;
   const userName = userProfile?.name ?? '';
 
   // Filter logic
-  const displayItems = useMemo(() => (showDisposed ? disposedItems : activeItems).filter(item => {
-    if (search && !item.description?.toLowerCase().includes(search.toLowerCase()) && !item.itemId?.toLowerCase().includes(search.toLowerCase())) return false;
-    if (statusFilter !== "all" && item.status !== statusFilter) return false;
+  const shownItems = showDisposed ? disposedItems : activeItems;
+  const displayItems = useMemo(() => shownItems.filter(item => {
+    if (!matchesSearch(item, search)) return false;
+    if (!showDisposed && statusFilter !== "all" && item.status !== statusFilter) return false;
     if (locationFilter !== "all" && item.location !== locationFilter) return false;
     if (spaceFilter !== "all" && item.roomDocId !== spaceFilter) return false;
     if (ministryFilter !== "all" && item.ministry !== ministryFilter) return false;
     return true;
-  }), [showDisposed, disposedItems, activeItems, search, statusFilter, locationFilter, spaceFilter, ministryFilter]);
+  }), [showDisposed, shownItems, search, statusFilter, locationFilter, spaceFilter, ministryFilter]);
 
   // Bulk actions cover everything selected, including rows a search or filter now
   // hides, and forget records that someone else has since deleted or retired.
-  const selectedItems = (showDisposed ? disposedItems : activeItems).filter(i => selectedIds.has(i._docId));
+  const selectedItems = shownItems.filter(i => selectedIds.has(i._docId));
   const hiddenSelected = selectedItems.filter(i => !displayItems.includes(i)).length;
   const history = useRecordHistory(store, showDetail, showDetail?.itemId);
 
   // Helpers
 
   // Link an item to a reservable Space (room-scoped inventory). Denormalizes the
-  // room name for display/CSV; prefills the free-text Location if it's still empty.
+  // room name for display/CSV; may fill a blank Location (locationForSpace).
   function handleSelectSpace(docId) {
     const room = activeRooms.find(r => r._docId === docId);
-    setItemForm(f => ({ ...f, roomDocId: docId, roomName: room?.name || "", location: f.location || room?.name || "" }));
+    setItemForm(f => ({ ...f, roomDocId: docId, roomName: room?.name || "", location: locationForSpace(f.location, room?.name, locations) }));
   }
   const today = localDateStr(new Date());
 
@@ -476,6 +486,14 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     });
   }
 
+  // ── Restore ──
+  async function handleRestore(item) {
+    setSaving(true);
+    const ok = await unretireItem(item._docId, {}, userId);
+    setSaving(false);
+    if (ok) flash(`${item.itemId} is back in active items as Available.`);
+  }
+
   // ── Delete ──
   async function handleDeleteItem(item) {
     const ok = await confirm({
@@ -591,26 +609,34 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     if (item.status === ITEM_STATUS.UNDER_REPAIR) {
       acts.push(<button key="fixed" onClick={(e)=>{e.stopPropagation();handleRepaired(item);}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Mark Repaired</button>);
     }
+    if (item.status === ITEM_STATUS.DISPOSED && canManageItem(userProfile)) {
+      acts.push(<button key="restore" disabled={saving} onClick={(e)=>{e.stopPropagation();handleRestore(item);}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Restore</button>);
+    }
     if (item.status !== ITEM_STATUS.DISPOSED && canManageItem(userProfile)) {
-      acts.push(<button key="dup" aria-label="Duplicate item" onClick={(e)=>{e.stopPropagation();openDuplicate(item);}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>⊕ Dup</button>);
+      acts.push(<button key="dup" onClick={(e)=>{e.stopPropagation();openDuplicate(item);}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>Duplicate</button>);
       acts.push(<button key="edit" onClick={(e)=>{e.stopPropagation();openEdit(item);}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>Edit</button>);
     }
     return acts;
   }
 
   // ── Item detail row ──
-  function ItemRow({ item }) {
-    const isMob = useContext(MobileCtx);
+  // A plain function, not a component: declared in here, a component would be a new type
+  // on every render, and its rows would be rebuilt and lose keyboard focus.
+  function renderItemRow(item) {
+    const isMob = _isMobile;
+    const selected = selectedIds.has(item._docId);
     const overdue = item.status === ITEM_STATUS.CHECKED_OUT && item.expectedReturn && item.expectedReturn < today;
+    const edge = selected ? "1.5px solid "+B.teal : overdue ? "1px solid #FECACA" : "1px solid "+B.sand;
     return (
       <div
-        onClick={()=>{ if(bulkMode) toggleSelect(item._docId); else setActiveModal(showDetail?._docId === item._docId ? null : { type:'detail', item }); }}
+        key={item._docId}
+        onClick={()=>{ if(bulkMode) toggleSelect(item._docId); else setActiveModal({ type:'detail', item }); }}
         style={{
           display:"flex", alignItems:"center", justifyContent:"space-between",
           padding:isMob?"12px 14px":"14px 18px", borderRadius:12, cursor:"pointer",
-          background: selectedIds.has(item._docId) ? B.tealPale : overdue ? B.redPale : B.white,
-          border: selectedIds.has(item._docId) ? "1.5px solid "+B.teal : overdue ? "1px solid #FECACA" : "1px solid "+B.sand,
-          borderLeft: overdue ? "4px solid "+B.red : undefined,
+          background: selected ? B.tealPale : overdue ? B.redPale : B.white,
+          borderTop: edge, borderRight: edge, borderBottom: edge,
+          borderLeft: overdue ? "4px solid "+B.red : edge,
           transition:"all 0.15s", flexWrap:"wrap", gap:10
         }}
         onMouseEnter={e=>{ if(!overdue && !selectedIds.has(item._docId)) e.currentTarget.style.borderColor=B.teal; e.currentTarget.style.boxShadow="0 2px 8px rgba(42,125,110,0.08)"; }}
@@ -622,12 +648,14 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
         <div style={{ display:"flex", alignItems:"center", gap:12, flex:1, minWidth:0 }}>
           <div style={{ width:38, height:38, borderRadius:10, background:B.tealPale, display:"flex", alignItems:"center", justifyContent:"center", fontSize:16, flexShrink:0 }} aria-hidden="true">📋</div>
           <div style={{ minWidth:0 }}>
-            <div title={item.description || "Unnamed"} style={{ fontWeight:600, fontSize:14, color:B.navy, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{item.description || "Unnamed"}</div>
+            {/* The keyboard way in: its click bubbles to the row, which opens or selects. */}
+            <button type="button" title={item.description || "Unnamed"} style={{ display:"block", maxWidth:"100%", padding:0, border:"none", background:"none", cursor:"pointer", textAlign:"left", fontFamily:"inherit", fontWeight:600, fontSize:14, color:B.navy, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{item.description || "Unnamed"}</button>
             <div style={{ fontSize:12, color:B.textLight, display:"flex", gap:8, flexWrap:"wrap", marginTop:2 }}>
               <span style={{ fontFamily:"monospace", letterSpacing:1 }}>{item.itemId}</span>
               {item.location && !isMob && <span><EmojiIcon emoji="📍" decorative /> {item.location}</span>}
               {item.assignedTo && <span><EmojiIcon emoji="👤" decorative /> {item.assignedTo}</span>}
               {overdue && <span style={{ color:B.red, fontWeight:700 }}>OVERDUE</span>}
+              {item.status === ITEM_STATUS.DISPOSED && <span>Retired{item.disposedDate ? ` ${item.disposedDate}` : ""}{item.disposedReason ? ` · ${RETIRE_REASONS[item.disposedReason] || item.disposedReason}` : ""}</span>}
             </div>
           </div>
         </div>
@@ -708,20 +736,19 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           <div style={{ flex:"1 1 220px", position:"relative" }}>
             <input
               ref={searchRef}
+              aria-label="Search items"
               style={{...inp, paddingLeft:36}}
-              placeholder="Search by name, ID, location, or tag..."
+              placeholder="Search by name, ID, location, space, or tag..."
               value={search} onChange={e=>setSearch(e.target.value)}
             />
             <span aria-hidden="true" style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", fontSize:14, color:B.textLight }}>🔍</span>
           </div>
-          <select value={statusFilter} onChange={e=>setStatus(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
+          {!showDisposed && <select aria-label="Filter by status" value={statusFilter} onChange={e=>setStatus(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
             <option value="all">All Statuses ({counts.all})</option>
-            <option value={ITEM_STATUS.AVAILABLE}>Available ({counts[ITEM_STATUS.AVAILABLE]})</option>
-            <option value={ITEM_STATUS.CHECKED_OUT}>Checked Out ({counts[ITEM_STATUS.CHECKED_OUT]})</option>
-            <option value={ITEM_STATUS.UNDER_REPAIR}>Under Repair ({counts[ITEM_STATUS.UNDER_REPAIR]})</option>
-          </select>
+            {FILTER_STATUSES.map(st => <option key={st} value={st}>{st} ({counts[st]})</option>)}
+          </select>}
           {locations.length > 0 && (
-            <select value={locationFilter} onChange={e=>setLocation(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
+            <select aria-label="Filter by location" value={locationFilter} onChange={e=>setLocation(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
               <option value="all">All Locations</option>
               {locations.map(l => <option key={l} value={l}>{l}</option>)}
             </select>
@@ -733,7 +760,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
             </select>
           )}
           {ministries.length > 0 && (
-            <select value={ministryFilter} onChange={e=>setMinistry(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
+            <select aria-label="Filter by ministry" value={ministryFilter} onChange={e=>setMinistry(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
               <option value="all">All Ministries</option>
               {ministries.map(m => <option key={m} value={m}>{m}</option>)}
             </select>
@@ -776,13 +803,13 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           <div style={{ background:B.white, borderRadius:18, padding:"48px 32px", border:"1px solid "+B.sand, textAlign:"center" }}>
             <div aria-hidden="true" style={{ fontSize:48, marginBottom:16 }}>📋</div>
             <h3 style={{ fontFamily:f1, color:B.navy, margin:"0 0 8px", fontSize:18 }}>
-              {activeItems.length === 0 ? "No items yet" : search ? "No items match your search" : "No items match your filters"}
+              {shownItems.length === 0 ? (showDisposed ? "No retired items" : "No items yet") : search ? "No items match your search" : "No items match your filters"}
             </h3>
             <p style={{ color:B.textLight, fontSize:14 }}>
-              {activeItems.length === 0 ? ((isAdmin || isManager) ? "Add your first inventory item to get started." : "No items yet. Ask an admin or manager to add inventory.") : search ? "Try a different search term or clear the search." : "Try adjusting your filters."}
+              {shownItems.length === 0 ? (showDisposed ? "Items you retire are kept here." : (isAdmin || isManager) ? "Add your first inventory item to get started." : "No items yet. Ask an admin or manager to add inventory.") : search ? "Try a different search term or clear the search." : "Try adjusting your filters."}
             </p>
           </div>
-        ) : displayItems.map(item => <ItemRow key={item._docId} item={item} />)}
+        ) : displayItems.map(renderItemRow)}
       </div>
 
       {/* Disposed toggle */}
@@ -803,17 +830,27 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
               <img src={showDetail.photoUrl} alt={showDetail.description} style={{ maxWidth:"100%", maxHeight:220, borderRadius:10, border:"1px solid "+B.sand, objectFit:"contain" }} />
             </div>
           )}
+          {!liveDetail && <p role="alert" style={{ background:B.redPale, borderRadius:10, padding:"10px 14px", margin:"0 0 14px", fontSize:13, color:B.red, fontWeight:600 }}>This item is no longer in your inventory. It was deleted or moved to Supplies.</p>}
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 }}>
-            <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Item ID</span><div style={{ fontFamily:"monospace", fontSize:14, marginTop:2 }}>{showDetail.itemId}</div></div>
-            <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Status</span><div style={{ marginTop:4 }}><Badge status={showDetail.status}/></div></div>
-            <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Location</span><div style={{ fontSize:14, marginTop:2 }}>{showDetail.location || "—"}</div></div>
-            {showDetail.roomName && <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Space</span><div style={{ fontSize:14, marginTop:2 }}>🏛️ {showDetail.roomName}</div></div>}
-            <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Ministry</span><div style={{ fontSize:14, marginTop:2 }}>{showDetail.ministry || "—"}</div></div>
-            <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Condition</span><div style={{ fontSize:14, marginTop:2 }}>{showDetail.condition || "—"}</div></div>
-            <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Assigned To</span><div style={{ fontSize:14, marginTop:2 }}>{showDetail.assignedTo || "—"}</div></div>
-            {showDetail.checkOutDate && <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Checked Out</span><div style={{ fontSize:14, marginTop:2 }}>{showDetail.checkOutDate}</div></div>}
-            {showDetail.expectedReturn && <div><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Expected Return</span><div style={{ fontSize:14, marginTop:2 }}>{showDetail.expectedReturn}</div></div>}
-            {showDetail.repairIssue && <div style={{ gridColumn:"1/-1" }}><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Repair Issue</span><div style={{ fontSize:14, marginTop:2 }}>{showDetail.repairIssue}</div></div>}
+            <DetailField label="Item ID"><span style={{ fontFamily:"monospace" }}>{showDetail.itemId}</span></DetailField>
+            <DetailField label="Status"><Badge status={showDetail.status}/></DetailField>
+            <DetailField label="Location">{showDetail.location || "—"}</DetailField>
+            {showDetail.roomName && <DetailField label="Space">🏛️ {showDetail.roomName}</DetailField>}
+            <DetailField label="Ministry">{showDetail.ministry || "—"}</DetailField>
+            <DetailField label="Condition">{showDetail.condition || "—"}</DetailField>
+            {showDetail.status !== ITEM_STATUS.DISPOSED && <DetailField label="Assigned To">{showDetail.assignedTo || "—"}</DetailField>}
+            {showDetail.checkOutDate && <DetailField label="Checked Out">{showDetail.checkOutDate}</DetailField>}
+            {showDetail.expectedReturn && <DetailField label="Expected Return">{showDetail.expectedReturn}</DetailField>}
+            {showDetail.checkOutPurpose && <DetailField label="Purpose" wide>{showDetail.checkOutPurpose}</DetailField>}
+            {showDetail.repairIssue && <DetailField label="Repair Issue" wide>{showDetail.repairIssue}</DetailField>}
+            {showDetail.repairHandler && <DetailField label="Repair Vendor">{showDetail.repairHandler}</DetailField>}
+            {showDetail.repairExpectedDate && <DetailField label="Repair Expected">{showDetail.repairExpectedDate}</DetailField>}
+            {showDetail.status === ITEM_STATUS.DISPOSED && <>
+              <DetailField label="Retired On">{showDetail.disposedDate || "—"}</DetailField>
+              <DetailField label="Reason">{RETIRE_REASONS[showDetail.disposedReason] || showDetail.disposedReason || "—"}</DetailField>
+              {showDetail.recoveryValue != null && <DetailField label="Recovery Value">${Number(showDetail.recoveryValue).toLocaleString()}</DetailField>}
+              {showDetail.disposedNotes && <DetailField label="Retirement Notes" wide>{showDetail.disposedNotes}</DetailField>}
+            </>}
           </div>
           {showDetail.tags?.length > 0 && (
             <div style={{ marginTop:14 }}>
@@ -826,15 +863,16 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           {showDetail.notes && <div style={{ marginTop:14 }}><span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Notes</span><div style={{ fontSize:14, marginTop:2, color:B.textMid }}>{showDetail.notes}</div></div>}
 
           {/* Financial fields */}
-          {(showDetail.purchaseDate || showDetail.purchasePrice != null || showDetail.warrantyExpiry) && (
+          {(showDetail.purchaseDate || showDetail.purchasePrice != null || showDetail.warrantyExpiry || showDetail.estimatedValue != null) && (
             <div style={{ marginTop:14, paddingTop:14, borderTop:"1px solid "+B.sand }}>
               <span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1, display:"block", marginBottom:8 }}>Financial &amp; Warranty</span>
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, fontSize:13 }}>
                 {showDetail.purchaseDate && <div><span style={{ color:B.textLight }}>Purchased:</span> {showDetail.purchaseDate}</div>}
                 {showDetail.purchasePrice != null && <div><span style={{ color:B.textLight }}>Orig. Cost:</span> ${Number(showDetail.purchasePrice).toLocaleString()}</div>}
+                {showDetail.estimatedValue != null && <div><span style={{ color:B.textLight }}>Current Value:</span> ${Number(showDetail.estimatedValue).toLocaleString()}</div>}
                 {showDetail.warrantyExpiry && (
-                  <div style={{ color: new Date(showDetail.warrantyExpiry) < new Date() ? B.red : B.teal, fontWeight:600 }}>
-                    Warranty {new Date(showDetail.warrantyExpiry) < new Date() ? "EXPIRED" : "expires"}: {showDetail.warrantyExpiry}
+                  <div style={{ color: showDetail.warrantyExpiry < today ? B.red : B.teal, fontWeight:600 }}>
+                    Warranty {showDetail.warrantyExpiry < today ? "EXPIRED" : "expires"}: {showDetail.warrantyExpiry}
                   </div>
                 )}
               </div>
@@ -882,6 +920,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
                       <div style={{ flex:1, minWidth:0 }}>
                         <span style={{ fontSize:12, fontWeight:600, color:B.textDark }}>{labels[l.action]||l.action.replace(/_/g," ")}</span>
                         {l.details?.person && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.person}</span>}
+                        {l.details?.purpose && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.purpose}</span>}
                         {l.details?.condition && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.condition}</span>}
                         {l.action === 'edit_item' && l.details?.location && <span style={{ fontSize:12, color:B.textMid }}> · moved to {l.details.location}</span>}
                         {l.details?.previousItemId && <span style={{ fontSize:12, color:B.textMid }}> · was {l.details.previousItemId}</span>}
@@ -895,28 +934,25 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
             );
           })()}
 
-          {isAdmin && showDetail?.status !== ITEM_STATUS.DISPOSED && (
+          {isAdmin && liveDetail && showDetail.status !== ITEM_STATUS.DISPOSED && (
             <div style={{ marginTop:18 }}>
               <button type="button" onClick={()=>{ setMoveSupplyForm({ supplyId:"", quantity:"0", minQuantity:"5", unit:"each" }); setShowMoveToSupply(showDetail); setActiveModal(null); }} style={{ background:"none", border:"none", color:B.textLight, fontSize:12, cursor:"pointer", fontFamily:f1 }}>
                 Move to Supplies →
               </button>
             </div>
           )}
-          <Modal.Footer>
+          {liveDetail && <Modal.Footer>
             <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
               {itemActions(showDetail)}
               <button onClick={()=>printLabel(showDetail, config?.churchName)} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>🖨 Print Label</button>
               {canManageItem(userProfile) && showDetail.status !== ITEM_STATUS.DISPOSED && (
-                <button aria-label="Duplicate item" onClick={()=>openDuplicate(showDetail)} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>⊕ Duplicate</button>
-              )}
-              {canManageItem(userProfile) && showDetail.status !== ITEM_STATUS.DISPOSED && (
                 <button onClick={()=>{setRetireForm({ reason:"Broken", date:today, notes:"", recoveryValue:"" });setActiveModal({ type:'retire', item:showDetail });}} style={{ ...btnD, padding:"6px 14px", fontSize:12 }}>Retire</button>
               )}
               {isAdmin && (
-                <button onClick={()=>handleDeleteItem(showDetail)} style={{ ...btnD, padding:"6px 14px", fontSize:12, background:"#7f1d1d", borderColor:"#7f1d1d" }}>Delete</button>
+                <button onClick={()=>handleDeleteItem(showDetail)} style={{ ...btnD, padding:"6px 14px", fontSize:12, background:"#7f1d1d", borderColor:"#7f1d1d", color:B.white }}>Delete</button>
               )}
             </div>
-          </Modal.Footer>
+          </Modal.Footer>}
         </Modal>
       )}
 
@@ -1005,12 +1041,11 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           {photoPreview && (
             <div style={{ marginBottom:8, position:"relative", display:"inline-block" }}>
               <img src={photoPreview} alt="Preview" style={{ width:120, height:80, objectFit:"cover", borderRadius:8, border:"1px solid "+B.sand, display:"block" }} />
-              <button type="button" onClick={()=>{setPhotoFile(null);setPhotoPreview(null);}} style={{ position:"absolute", top:-6, right:-6, width:20, height:20, borderRadius:"50%", background:B.red, color:"#fff", border:"none", cursor:"pointer", fontSize:13, fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center" }}>×</button>
+              <button type="button" aria-label="Remove photo" onClick={()=>{setPhotoFile(null);setPhotoPreview(null);}} style={{ position:"absolute", top:-10, right:-10, width:28, height:28, borderRadius:"50%", background:B.red, color:"#fff", border:"none", cursor:"pointer", fontSize:13, fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center" }}>×</button>
             </div>
           )}
           <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
-            <input type="file" accept="image/*" id="photo-add" style={{ display:"none" }} onChange={e=>{const f=e.target.files[0];if(f){setPhotoFile(f);setPhotoPreview(URL.createObjectURL(f));setIdentifying(false);}}}/>
-            <label htmlFor="photo-add" style={{ ...btnS, display:"inline-block", cursor:"pointer", padding:"7px 16px", fontSize:13 }}>{photoPreview?"📷 Change Photo":"📷 Add Photo"}</label>
+            <PhotoPicker id="photo-add" label={photoPreview?"📷 Change Photo":"📷 Add Photo"} onFile={f=>{setPhotoFile(f);setPhotoPreview(URL.createObjectURL(f));setIdentifying(false);}} />
             {photoFile && (
               <button type="button" onClick={handleIdentify} disabled={identifying} style={{ ...btnS, fontSize:13, padding:"7px 16px", opacity:identifying?.6:1 }}>
                 {identifying ? "Identifying…" : "✨ Identify Item"}
@@ -1086,10 +1121,10 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           {photoPreview && (
             <div style={{ marginBottom:8, position:"relative", display:"inline-block" }}>
               <img src={photoPreview} alt="Preview" style={{ width:120, height:80, objectFit:"cover", borderRadius:8, border:"1px solid "+B.sand, display:"block" }} />
-              <button type="button" onClick={()=>{setPhotoFile(null);setPhotoPreview(null);}} style={{ position:"absolute", top:-6, right:-6, width:20, height:20, borderRadius:"50%", background:B.red, color:"#fff", border:"none", cursor:"pointer", fontSize:13, fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center" }}>×</button>
+              <button type="button" aria-label="Remove photo" onClick={()=>{setPhotoFile(null);setPhotoPreview(null);}} style={{ position:"absolute", top:-10, right:-10, width:28, height:28, borderRadius:"50%", background:B.red, color:"#fff", border:"none", cursor:"pointer", fontSize:13, fontWeight:700, display:"flex", alignItems:"center", justifyContent:"center" }}>×</button>
             </div>
           )}
-          <div><input type="file" accept="image/*" id="photo-edit" style={{ display:"none" }} onChange={e=>{const f=e.target.files[0];if(f){setPhotoFile(f);setPhotoPreview(URL.createObjectURL(f));}}}/><label htmlFor="photo-edit" style={{ ...btnS, display:"inline-block", cursor:"pointer", padding:"7px 16px", fontSize:13 }}>{photoPreview?"📷 Change Photo":"📷 Add Photo"}</label></div>
+          <div><PhotoPicker id="photo-edit" label={photoPreview?"📷 Change Photo":"📷 Add Photo"} onFile={f=>{setPhotoFile(f);setPhotoPreview(URL.createObjectURL(f));}} /></div>
         </FF>
         <button onClick={handleEdit} disabled={saving} style={{ ...btnP, width:"100%", opacity:saving?.5:1, marginTop:4 }}>
           {saving ? "Saving..." : "Save Changes"}
@@ -1148,12 +1183,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           This item will be moved to the retired list and removed from active inventory.
         </div>
         <FF label="Reason"><select style={inp} value={retireForm.reason} onChange={e=>setRetireForm({...retireForm, reason:e.target.value})}>
-          <option value="Broken">Broken beyond repair</option>
-          <option value="Obsolete">Obsolete / Replaced</option>
-          <option value="Lost">Lost or Missing</option>
-          <option value="Donated">Donated</option>
-          <option value="Sold">Sold</option>
-          <option value="Other">Other</option>
+          {Object.entries(RETIRE_REASONS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </select></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
           <FF label="Retirement Date"><input style={inp} type="date" value={retireForm.date} onChange={e=>setRetireForm({...retireForm, date:e.target.value})}/></FF>

@@ -6,6 +6,19 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-24 — Inventory hub: screens (COH-018 Batch 2)
+
+Search covers location, Space and tags (`src/lib/inventoryView.js`, unit-tested). Retired items ignore the status filter, show reason,
+date and notes, and can be restored (admin/manager) as Available. The item and supply windows follow the live record and say so when it
+was deleted. A remembered filter whose option is gone counts as All; "In Use" is a status filter. Linking a Space fills a blank Location
+only with a real location. Supply cards: buttons on their own row, Delete in the detail window, Use disabled at 0. `Modal.jsx` keeps a
+stack, so Escape and the Tab trap act on the top dialog only, app-wide. Item and supply names are real buttons (the supply card used to
+swallow Enter on its own buttons). A link or scan to a missing item says so; `?item=` is now consumed once through `scannedItemId`
+(it used to reopen on every Items/Supplies switch). Warranty dates compare as local dates here and in Insights. Firestore error text from
+every `useFirestore.js` write is replaced by a plain sentence (`src/lib/saveError.js`), in all hubs; Sentry still gets the original.
+Sign-in screens and pages that show a Cloud Function's own message are unchanged. Also fixed: an admin's supply edit wrote
+the opened quantity back, undoing stock logged meanwhile; now only a changed count is written, and history shows it.
+
 ## 2026-12-24 — Inventory hub: wrong results fixed; managers edit everything (COH-018 Batch 1)
 
 Item status changes run in a transaction that checks the current record (`src/lib/itemTransitions.js`, unit-tested), so a second

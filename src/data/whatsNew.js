@@ -6,6 +6,12 @@ export const WHATS_NEW = [
   {
     date: '2026-12-24',
     tag: 'Improved',
+    title: 'Inventory: restore retired items, better search, easier supply cards',
+    body: "Retired items now show why and when they were retired, and admins and managers can restore them. Search also finds items and supplies by location, space, and tag. Item windows show repair details and what a checkout is for, and update while they're open. Supply cards have bigger buttons, and supply history shows the new total after a restock.",
+  },
+  {
+    date: '2026-12-24',
+    tag: 'Improved',
     title: 'Inventory: no more double checkouts, and damaged items go to repair',
     body: "If someone else already has an item, you'll be told who instead of the checkout being overwritten. Items returned as Damaged move to Under Repair. Item history is now complete, managers can edit every item and supply, and if something can't be saved you'll see why and your form stays open.",
   },

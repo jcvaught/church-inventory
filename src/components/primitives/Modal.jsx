@@ -2,6 +2,11 @@ import { useContext, useEffect, useId, useRef } from 'react';
 import { MobileCtx } from '../../hooks/useMobile.js';
 import { B, f1 } from '../brand/tokens.js';
 
+// Open dialogs, oldest first. Each one listens for Escape and Tab on the document,
+// so without this a confirm on top of a form closed both.
+const openModals = [];
+export const isModalOpen = () => openModals.length > 0;
+
 export function Modal({ open, onClose, title, wide, maxWidth, children }) {
   const isMobile = useContext(MobileCtx);
   const titleId = useId();
@@ -21,10 +26,15 @@ export function Modal({ open, onClose, title, wide, maxWidth, children }) {
   // contract so screen readers announce the dialog correctly.
   useEffect(() => {
     if (!open) return;
+    const token = {};
+    openModals.push(token);
     previouslyFocusedRef.current = document.activeElement;
     const FOCUSABLE_SEL = 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
     const onKey = (e) => {
-      if (e.key === 'Escape') { onCloseRef.current?.(); return; }
+      // defaultPrevented: something above this dialog already used the key. The stack
+      // alone is not enough, because the top dialog can unmount between two listeners.
+      if (e.defaultPrevented || openModals[openModals.length - 1] !== token) return;
+      if (e.key === 'Escape') { e.preventDefault(); onCloseRef.current?.(); return; }
       if (e.key !== 'Tab' || !panelRef.current) return;
       // Focus trap: keep Tab cycling within the panel. Without this, Tab leaves
       // the dialog and lands on background controls behind the backdrop.
@@ -63,6 +73,7 @@ export function Modal({ open, onClose, title, wide, maxWidth, children }) {
       target?.focus?.();
     }, 0);
     return () => {
+      openModals.splice(openModals.indexOf(token), 1);
       document.removeEventListener('keydown', onKey);
       clearTimeout(t);
       const prev = previouslyFocusedRef.current;

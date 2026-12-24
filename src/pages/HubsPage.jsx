@@ -129,9 +129,9 @@ const HUB_DEFS = [
   },
 ];
 
-function HubContent({ hubKey, store, userProfile, jobsInitialView, isElder, userCanSeeHub, initialItemId, scannedItemId, onScannedItemConsumed }) {
+function HubContent({ hubKey, store, userProfile, jobsInitialView, isElder, userCanSeeHub, scannedItemId, onScannedItemConsumed }) {
   let page = null;
-  if (hubKey === 'inventory') page = <InventoryPage store={store} userProfile={userProfile} initialItemId={initialItemId} scannedItemId={scannedItemId} onScannedItemConsumed={onScannedItemConsumed} />;
+  if (hubKey === 'inventory') page = <InventoryPage store={store} userProfile={userProfile} scannedItemId={scannedItemId} onScannedItemConsumed={onScannedItemConsumed} />;
   else if (hubKey === 'reservations') page = <ReservationsPage store={store} userProfile={userProfile} userCanSeeHub={userCanSeeHub} />;
   else if (hubKey === 'insights') page = <InsightsPage store={store} userProfile={userProfile} />;
   else if (hubKey === 'work') page = <WorkPage store={store} userProfile={userProfile} userCanSeeHub={userCanSeeHub} />;
@@ -152,7 +152,7 @@ function HubContent({ hubKey, store, userProfile, jobsInitialView, isElder, user
   );
 }
 
-export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLapsed, subscriptionLoading, userCanSeeHub, onGoToSettings, jobsInitialView, canSeeShepherd, isElder, initialItemId, scannedItemId, onScannedItemConsumed }) {
+export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLapsed, subscriptionLoading, userCanSeeHub, onGoToSettings, jobsInitialView, canSeeShepherd, isElder, scannedItemId, onScannedItemConsumed }) {
   const isAdmin = userProfile?.role === 'admin';
   const isMobile = useContext(MobileCtx);
   const def = HUB_DEFS.find(h => h.key === hubKey);
@@ -229,7 +229,7 @@ export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLaps
           </div>
           {isLapsed?.() && <LapsedBanner isAdmin={isAdmin} onGoToSettings={onGoToSettings} source={'hub_' + hubKey} />}
           <HubContent hubKey={hubKey} store={store} userProfile={userProfile}
-            initialItemId={initialItemId} scannedItemId={scannedItemId} onScannedItemConsumed={onScannedItemConsumed} />
+            scannedItemId={scannedItemId} onScannedItemConsumed={onScannedItemConsumed} />
         </div>
       );
     }

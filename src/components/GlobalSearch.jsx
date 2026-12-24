@@ -89,7 +89,7 @@ export function GlobalSearch({ store, canSeeHub, onNavigate, onClose }) {
   }
 
   function onKeyDown(e) {
-    if (e.key === 'Escape') { onClose(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActiveIdx(i => Math.min(i + 1, results.length - 1)); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActiveIdx(i => Math.max(i - 1, 0)); }
     else if (e.key === 'Enter') { e.preventDefault(); choose(results[activeIdx]); }

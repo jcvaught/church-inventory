@@ -341,22 +341,23 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="QR codes and labels">
               <P>Every item has a QR code generated from its Item ID. Open an item's detail panel and click <strong>Print Label</strong> to print a label with the QR code and item description.</P>
-              <P>Scanning a QR code with the app's <strong>📷 Scan</strong> button (top nav) automatically opens that item's detail view.</P>
+              <P>Scanning a QR code with the app's <strong>📷 Scan</strong> button (top nav) automatically opens that item's detail view. If the item was deleted or its ID changed, you'll see a message saying no item was found.</P>
             </Accordion>
 
             <Accordion title="Search, filter, and keyboard shortcuts">
               <UL items={[
-                'Search by description, ID, or tags using the search bar (press / to focus)',
-                'Filter by location or ministry using the dropdowns',
+                'Search by description, ID, location, space, or tags using the search bar (press / to focus)',
+                'Filter by status, location, space, or ministry using the dropdowns',
                 'N — open Add Item modal (admin/manager, no modal open)',
                 '/ — focus the search input',
-                'Esc — close the open modal',
+                'Esc — close the top window, or leave Select mode when no window is open',
+                'Tab and Enter — move to an item in the list and open it',
               ]} />
-              <P>Location and ministry filters are saved between sessions.</P>
+              <P>Your filters are remembered on this device. If a location, space, or ministry you filtered by is later removed, that filter goes back to All.</P>
             </Accordion>
 
             <Accordion title="Duplicating an item">
-              <P>Open an item's detail panel and click <strong>⊕ Duplicate</strong>. This opens the Add Item form pre-filled with all the same fields. The Item ID is auto-generated from the description — edit it if the duplicate needs a different identifier, then save.</P>
+              <P>Open an item's detail panel and click <strong>Duplicate</strong>. This opens the Add Item form pre-filled with the same details, except the photo and the financial fields (purchase date, price, warranty, and current value). The Item ID is auto-generated from the description — edit it if the duplicate needs a different identifier, then save.</P>
               <P>Also available on desktop in the item row without opening the detail panel.</P>
             </Accordion>
 
@@ -373,6 +374,7 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="Retiring vs. deleting items">
               <P><strong>Retire</strong> marks an item as Disposed and moves it to the retired list — it stays in your records for history and reporting. Use this for equipment that is broken, lost, or decommissioned.</P>
+              <P>Click <strong>Show retired items</strong> below the list to see them. Open one to see why and when it was retired. Admins and managers can click <strong>Restore</strong> to bring it back as Available.</P>
               <P><strong>Delete</strong> permanently removes the item from Firestore. Use this only to remove items that were added by mistake. Activity history is preserved in the Activity Log.</P>
               <P><RoleTag role="admin" /> The <strong>Delete</strong> button is in the item detail panel, admin only. A confirmation dialog shows before anything is removed.</P>
               <Note>Both Retire and Delete are in the item detail panel footer. Retire is available to admins and managers; Delete is admin only.</Note>
@@ -399,7 +401,7 @@ export function HelpPage({ onBack }) {
                 'Low-stock threshold — highlighted when quantity falls at or below this number',
                 'Tags — for filtering; type a new tag name and click + Add to create one on the spot',
               ]} />
-              <P>Use <strong>Log Usage</strong> to reduce quantity and <strong>Restock</strong> to increase it. Every change is logged.</P>
+              <P>Click <strong>Use</strong> to reduce quantity and <strong>Restock</strong> to increase it. Every change is logged: click <strong>History</strong> to see each one and the stock left after it. <strong>Use</strong> is turned off when there is none in stock.</P>
               <Tip>Not sure what something is? Use <strong>✨ Identify Item</strong> in the Add Supply modal to have AI pre-fill the description from a photo — the Supply ID auto-fills from the AI result too.</Tip>
             </Accordion>
 
@@ -414,7 +416,7 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Editing a supply">
-              <P>Click <strong>Edit</strong> on any supply card to update its description, location, ministry, minimum quantity, unit, and tags.</P>
+              <P>Click <strong>Edit</strong> on any supply card (admins and managers) to update its description, location, ministry, minimum quantity, unit, and tags.</P>
               <P><RoleTag role="admin" /> Admins also see a <strong>Current Quantity</strong> field in the edit modal to correct a counting mistake without creating a misleading use or restock entry.</P>
             </Accordion>
 
@@ -424,12 +426,12 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Finding, filtering, and sorting supplies">
-              <P>Use the search box to find a supply by description or Supply ID. Below it, the <strong>location</strong> dropdown narrows the list to a single location, and the <strong>sort</strong> dropdown reorders supplies alphabetically (A–Z or Z–A) or back to the default order.</P>
+              <P>Use the search box to find a supply by description, Supply ID, location, space, or tag. Below it, the <strong>location</strong> dropdown narrows the list to a single location, and the <strong>sort</strong> dropdown reorders supplies alphabetically (A–Z or Z–A) or back to the default order.</P>
               <Tip>Your location filter and sort choice are remembered on this device, so the Supplies page opens the way you left it.</Tip>
             </Accordion>
 
             <Accordion title="Deleting a supply">
-              <P><RoleTag role="admin" /> Admins can permanently delete a supply using the <strong>Delete</strong> button on its card. A confirmation dialog shows the supply name and ID before anything is removed.</P>
+              <P><RoleTag role="admin" /> Admins can permanently delete a supply by opening it and clicking <strong>Delete supply</strong>. A confirmation dialog shows the supply name and ID before anything is removed.</P>
               <Note>Deleting a supply is permanent and cannot be undone. Activity history (usage and restock logs) is preserved in the Activity Log.</Note>
             </Accordion>
           </Section>

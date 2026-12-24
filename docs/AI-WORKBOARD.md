@@ -23,9 +23,9 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ### COH-018 — Inventory hub review and fixes
 
-- Status: **Batches 0 and 1 shipped 2026-12-24** (web only; no rules/functions). Batches 2–3 planned, not started.
+- Status: **Batches 0, 1 and 2 shipped 2026-12-24** (web only; no rules/functions). Batch 2: sandbox checks pass as admin, manager and member at laptop and phone width; Codex reviewed. **Gemini review owed**: its quota was exhausted, resets about 2026-12-27. Batch 3 not started.
 - Plan: `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Owner: Claude · Reviewers: Codex, Gemini.
-- Next: Batch 2 (screens).
+- Next: Gemini on Batch 2 (`git show` the "restore retired items" commit), then Batch 3 (form labels). Still needs a real phone: camera scan, label printing, AI photo ID.
 
 ### COH-017 — New Google users greeted as "Account incomplete"; popup glitch; typo signs user out
 

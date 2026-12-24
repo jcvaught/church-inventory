@@ -4,11 +4,13 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { B, f1, inp, btnP, btnS, btnD } from '../components/brand/tokens.js';
 import { MobileCtx } from '../hooks/useMobile.js';
 import { Modal } from '../components/primitives/Modal.jsx';
+import { PhotoPicker } from '../components/primitives/PhotoPicker.jsx';
 import { FF } from '../components/primitives/FF.jsx';
 import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportSuppliesCSV } from '../utils/csv.js';
 import { parseMinQuantity } from '../lib/itemTransitions.js';
+import { matchesSearch, liveFilter, locationForSpace } from '../lib/inventoryView.js';
 import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { canManageSupply } from '../utils/roleHelpers.js';
 
@@ -34,8 +36,8 @@ export function SuppliesPage({ store, userProfile }) {
 
   const [search, setSearch] = useState("");
   const [showLowOnly, setShowLowOnly] = useState(false);
-  const [locationFilter, setLocationFilter] = useState(() => localStorage.getItem("sup_locationFilter") || "");
-  const [spaceFilter, setSpaceFilter] = useState(() => localStorage.getItem("sup_spaceFilter") || "");
+  const [savedLocationFilter, setLocationFilter] = useState(() => localStorage.getItem("sup_locationFilter") || "");
+  const [savedSpaceFilter, setSpaceFilter] = useState(() => localStorage.getItem("sup_spaceFilter") || "");
   const [sortBy, setSortBy] = useState(() => localStorage.getItem("sup_sortBy") || "default");
 
   // Modals
@@ -48,7 +50,9 @@ export function SuppliesPage({ store, userProfile }) {
   const showUse = liveSupply(useTarget);
   const showRestock = liveSupply(restockTarget);
   const [showHistory, setShowHistory] = useState(null); // supply object
-  const [showDetail, setShowDetail] = useState(null);   // supply object (read-only)
+  const [openedDetail, setShowDetail] = useState(null); // supply object (read-only)
+  const showDetail = liveSupply(openedDetail);
+  const detailGone = !!openedDetail && !supplies.some(s => s._docId === openedDetail._docId);
 
   // Forms
   const emptySupply = { supplyId:"", description:"", location:"", roomDocId:"", roomName:"", ministry:"", quantity:0, minQuantity:5, unit:"each", tags:[] };
@@ -82,7 +86,10 @@ export function SuppliesPage({ store, userProfile }) {
   const isAdmin = userProfile?.role === "admin";
   const isManager = userProfile?.role === "manager";
 
-  const [tagFilter, setTagFilter] = useState("");
+  const [chosenTag, setTagFilter] = useState("");
+  const locationFilter = liveFilter(savedLocationFilter, locations, "");
+  const spaceFilter = liveFilter(savedSpaceFilter, activeRooms.map(r => r._docId), "");
+  const tagFilter = liveFilter(chosenTag, tagOptions, "");
   const [newTagInput, setNewTagInput] = useState("");
   const [showMoveToItem, setShowMoveToItem] = useState(null);
   const [moveItemForm, setMoveItemForm] = useState({ itemId: "", notes: "" });
@@ -90,15 +97,15 @@ export function SuppliesPage({ store, userProfile }) {
 
   const history = useRecordHistory(store, showHistory, showHistory?.supplyId);
 
-  useEffect(() => { localStorage.setItem("sup_locationFilter", locationFilter); }, [locationFilter]);
-  useEffect(() => { localStorage.setItem("sup_spaceFilter", spaceFilter); }, [spaceFilter]);
+  useEffect(() => { localStorage.setItem("sup_locationFilter", savedLocationFilter); }, [savedLocationFilter]);
+  useEffect(() => { localStorage.setItem("sup_spaceFilter", savedSpaceFilter); }, [savedSpaceFilter]);
   useEffect(() => { localStorage.setItem("sup_sortBy", sortBy); }, [sortBy]);
 
   // Link a supply to a reservable Space (room-scoped inventory, Shape A — mirrors
-  // ItemsPage). Denormalizes the room name and prefills free-text location if empty.
+  // ItemsPage). Denormalizes the room name; may fill a blank location (locationForSpace).
   function handleSelectSpace(setForm, docId) {
     const room = activeRooms.find(r => r._docId === docId);
-    setForm(f => ({ ...f, roomDocId: docId, roomName: room?.name || "", location: f.location || room?.name || "" }));
+    setForm(f => ({ ...f, roomDocId: docId, roomName: room?.name || "", location: locationForSpace(f.location, room?.name, locations) }));
   }
 
   // ── AI Supply Identification ──
@@ -134,7 +141,7 @@ export function SuppliesPage({ store, userProfile }) {
   // Filter + sort
   const filtered = useMemo(() => {
     const out = supplies.filter(s => {
-      if (search && !s.description?.toLowerCase().includes(search.toLowerCase()) && !s.supplyId?.toLowerCase().includes(search.toLowerCase())) return false;
+      if (!matchesSearch(s, search)) return false;
       if (showLowOnly && s.quantity > s.minQuantity) return false;
       if (tagFilter && !(s.tags || []).includes(tagFilter)) return false;
       if (locationFilter && (s.location || "") !== locationFilter) return false;
@@ -194,7 +201,10 @@ export function SuppliesPage({ store, userProfile }) {
       unit: editSupForm.unit || "each",
       tags: editSupForm.tags || []
     };
-    if (isAdmin) updates.quantity = Number(editSupForm.quantity) || 0;
+    // Only a changed count is written: sending the opened one back would undo stock
+    // used or added by someone else while this form was open.
+    const counted = Number(editSupForm.quantity) || 0;
+    if (isAdmin && counted !== (Number(showEditSupply.quantity) || 0)) updates.quantity = counted;
     const ok = await updateSupply(showEditSupply._docId, updates, userId, userName);
     if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setShowEditSupply(null);
@@ -244,7 +254,9 @@ export function SuppliesPage({ store, userProfile }) {
       typeToConfirm: s.supplyId,
     });
     if (!ok) return;
-    if (await deleteSupply(s._docId, s.supplyId, userId, userName)) flash("Supply deleted.");
+    if (!await deleteSupply(s._docId, s.supplyId, userId, userName)) return;
+    setShowDetail(null);
+    flash("Supply deleted.");
   }
 
   // ── Move to Inventory ──
@@ -259,6 +271,25 @@ export function SuppliesPage({ store, userProfile }) {
     if (!ok) return;
     setShowMoveToItem(null);
     flash("Moved to inventory.");
+  }
+
+  function openEdit(s) {
+    setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity??5, unit:s.unit||"each", tags:s.tags||[] });
+    setShowEditSupply(s);
+  }
+  function openUse(s) { setUseForm({ qty:"1", purpose:"" }); setShowUse(s); }
+  function openRestock(s) { setRestockForm({ qty:"", source:"" }); setShowRestock(s); }
+
+  // The four everyday actions, shared by the card and the detail window.
+  function supplyActions(s, beforeOpen = () => {}) {
+    const size = { flex:"1 1 72px", padding:"8px 10px", fontSize:13, minHeight:isMobile?44:36 };
+    const none = !(s.quantity > 0);
+    return <>
+      <button onClick={()=>{beforeOpen();setShowHistory(s);}} style={{ ...btnS, ...size }}>History</button>
+      {canManageSupply(userProfile) && <button onClick={()=>{beforeOpen();openEdit(s);}} style={{ ...btnS, ...size }}>Edit</button>}
+      <button disabled={none} title={none ? "None in stock" : undefined} onClick={()=>{beforeOpen();openUse(s);}} style={{ ...btnS, ...size, ...(none && { opacity:.5, cursor:"not-allowed" }) }}>Use</button>
+      <button onClick={()=>{beforeOpen();openRestock(s);}} style={{ ...btnP, ...size }}>Restock</button>
+    </>;
   }
 
   // Stock level indicator. Audit 2026-05-24 Phase 4 — added progressbar
@@ -320,10 +351,11 @@ export function SuppliesPage({ store, userProfile }) {
         <div style={{ position:"relative", marginBottom:10 }}>
           <input
             style={{...inp, paddingLeft:36}}
-            placeholder="Search supplies..."
+            aria-label="Search supplies"
+            placeholder="Search by name, ID, location, space, or tag..."
             value={search} onChange={e=>setSearch(e.target.value)}
           />
-          <span style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", fontSize:14, color:B.textLight }}>🔍</span>
+          <span aria-hidden="true" style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", fontSize:14, color:B.textLight }}>🔍</span>
         </div>
         <div style={{ display:"flex", gap:8, flexWrap:"wrap", marginBottom: tagOptions.length > 0 ? 10 : 0 }}>
           <select aria-label="Filter by location" style={{ ...inp, flex:1, minWidth:140 }} value={locationFilter} onChange={e=>setLocationFilter(e.target.value)}>
@@ -345,7 +377,7 @@ export function SuppliesPage({ store, userProfile }) {
         {tagOptions.length > 0 && (
           <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
             {tagOptions.map(t => (
-              <button key={t} type="button" onClick={()=>setTagFilter(tagFilter === t ? "" : t)}
+              <button key={t} type="button" aria-pressed={tagFilter === t} onClick={()=>setTagFilter(tagFilter === t ? "" : t)}
                 style={{ padding:"4px 12px", borderRadius:20, fontSize:12, fontFamily:f1, fontWeight:500, cursor:"pointer", border: tagFilter===t ? "1px solid "+B.teal : "1px solid "+B.sand, background: tagFilter===t ? B.tealPale : B.white, color: tagFilter===t ? B.teal : B.textMid }}>
                 {t}
               </button>
@@ -371,7 +403,7 @@ export function SuppliesPage({ store, userProfile }) {
             const isLow = s.quantity <= s.minQuantity;
             const isEmpty = s.quantity === 0;
             return (
-              <div key={s._docId} onClick={()=>setShowDetail(s)} role="button" tabIndex={0} aria-label={s.description} onKeyDown={e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();setShowDetail(s);}}}
+              <div key={s._docId} onClick={()=>setShowDetail(s)}
                 onMouseEnter={e=>e.currentTarget.style.boxShadow="0 4px 16px rgba(27,42,74,0.12)"}
                 onMouseLeave={e=>e.currentTarget.style.boxShadow="0 1px 3px rgba(27,42,74,0.06)"}
                 style={{
@@ -381,9 +413,10 @@ export function SuppliesPage({ store, userProfile }) {
                 transition:"all 0.15s", cursor:"pointer"
               }}>
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:12 }}>
-                  <div>
-                    <div style={{ fontWeight:600, fontSize:14, color:B.navy }}>{s.description}</div>
-                    <div style={{ fontSize:12, color:B.textLight, display:"flex", gap:8, marginTop:2 }}>
+                  <div style={{ minWidth:0 }}>
+                    {/* The keyboard way in: its click bubbles to the card, which opens the details. */}
+                    <button type="button" style={{ display:"block", padding:0, border:"none", background:"none", cursor:"pointer", textAlign:"left", fontFamily:"inherit", fontWeight:600, fontSize:14, color:B.navy, overflowWrap:"anywhere" }}>{s.description || "Unnamed"}</button>
+                    <div style={{ fontSize:12, color:B.textLight, display:"flex", flexWrap:"wrap", gap:8, marginTop:2 }}>
                       <span style={{ fontFamily:"monospace", letterSpacing:1 }}>{s.supplyId}</span>
                       {s.location && <span>📍 {s.location}</span>}
                     </div>
@@ -405,18 +438,12 @@ export function SuppliesPage({ store, userProfile }) {
                   </div>
                 )}
 
-                <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginTop:12, gap:8 }}>
-                  <span style={{ fontSize:11, color:B.textLight, fontFamily:f1, minWidth:0, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>
-                    Min: {s.minQuantity ?? 5} {s.unit || "each"}
-                    {s.lastRestocked && ` · Restocked ${s.lastRestocked.split("T")[0]}`}
-                  </span>
-                  <div style={{ display:"flex", gap:6, flexShrink:0 }} onClick={e=>e.stopPropagation()}>
-                    <button onClick={()=>setShowHistory(s)} style={{ ...btnS, padding:"5px 12px", fontSize:11 }}>History</button>
-                    {canManageSupply(userProfile) && <button onClick={()=>{setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity??5, unit:s.unit||"each", tags:s.tags||[] });setShowEditSupply(s);}} style={{ ...btnS, padding:"5px 12px", fontSize:11 }}>Edit</button>}
-                    <button onClick={()=>{setUseForm({ qty:"1", purpose:"" });setShowUse(s);}} style={{ ...btnS, padding:"5px 12px", fontSize:11 }}>Use</button>
-                    <button onClick={()=>{setRestockForm({ qty:"", source:"" });setShowRestock(s);}} style={{ ...btnP, padding:"5px 12px", fontSize:11 }}>Restock</button>
-                    {isAdmin && <button onClick={()=>handleDelete(s)} style={{ ...btnD, padding:"5px 12px", fontSize:11 }}>Delete</button>}
-                  </div>
+                <div style={{ fontSize:12, color:B.textLight, fontFamily:f1, marginTop:10 }}>
+                  Min: {s.minQuantity ?? 5} {s.unit || "each"}
+                  {s.lastRestocked && ` · Restocked ${s.lastRestocked.split("T")[0]}`}
+                </div>
+                <div style={{ display:"flex", flexWrap:"wrap", gap:8, marginTop:12 }} onClick={e=>e.stopPropagation()}>
+                  {supplyActions(s)}
                 </div>
               </div>
             );
@@ -429,10 +456,7 @@ export function SuppliesPage({ store, userProfile }) {
         <FF label="Description">
           <input style={inp} value={supForm.description} onChange={e=>{const d=e.target.value;setSupForm(f=>{const u={...f,description:d};if(!supIdTouched)u.supplyId=generateId(d,supplies.map(s=>s.supplyId));return u;});}} placeholder="e.g. AA Batteries" autoFocus/>
           <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap", marginTop:8 }}>
-            <input type="file" accept="image/*" id="photo-sup-add" style={{ display:"none" }} onChange={e=>{const f=e.target.files[0];if(f){setPhotoPreview(URL.createObjectURL(f));handleIdentify(f);}}}/>
-            <label htmlFor="photo-sup-add" style={{ ...btnS, display:"inline-block", cursor:"pointer", padding:"7px 16px", fontSize:13, opacity:identifying?.6:1, pointerEvents:identifying?"none":"auto" }}>
-              {identifying ? "Identifying…" : "✨ Identify Item"}
-            </label>
+            <PhotoPicker id="photo-sup-add" label={identifying ? "Identifying…" : "✨ Identify Item"} disabled={identifying} onFile={f=>{setPhotoPreview(URL.createObjectURL(f));handleIdentify(f);}} />
           </div>
           {photoPreview && <img src={photoPreview} alt="preview" style={{ marginTop:8, maxWidth:"100%", maxHeight:120, borderRadius:8, objectFit:"cover" }}/>}
         </FF>
@@ -574,6 +598,7 @@ export function SuppliesPage({ store, userProfile }) {
                       {l.details?.quantityUsed != null && <span style={{ fontSize:12, color:B.red }}> −{l.details.quantityUsed}</span>}
                       {l.details?.quantityAdded != null && <span style={{ fontSize:12, color:B.teal }}> +{l.details.quantityAdded}</span>}
                       {(l.details?.purpose || l.details?.source) && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.purpose||l.details.source}</span>}
+                      {l.details?.newTotal != null && <span style={{ fontSize:12, color:B.textLight }}> ({l.action === 'edit_supply' ? 'count set to' : '→'} {l.details.newTotal}{l.action === 'edit_supply' ? '' : ' in stock'})</span>}
                       {l.details?.remaining != null && <span style={{ fontSize:12, color:B.textLight }}> (→ {l.details.remaining} left)</span>}
                       <span style={{ fontSize:11, color:B.textLight }}> · {l.performedByName}</span>
                     </div>
@@ -593,6 +618,7 @@ export function SuppliesPage({ store, userProfile }) {
           const isEmpty = s.quantity === 0;
           return (
             <>
+              {detailGone && <p role="alert" style={{ background:B.redPale, borderRadius:10, padding:"10px 14px", margin:"0 0 14px", fontSize:13, color:B.red, fontWeight:600 }}>This supply is no longer in your list. It was deleted or moved to Inventory.</p>}
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12, marginBottom:16 }}>
                 <div style={{ background:B.warmGray, borderRadius:10, padding:"12px 16px" }}>
                   <div style={{ fontSize:11, fontWeight:600, color:B.textLight, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:4 }}>Current Stock</div>
@@ -614,12 +640,10 @@ export function SuppliesPage({ store, userProfile }) {
                 {s.lastRestocked && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Last Restock</span><span style={{ color:B.textDark }}>{s.lastRestocked.split("T")[0]}</span></div>}
                 {s.tags?.length > 0 && <div style={{ display:"flex", gap:8, fontSize:13, alignItems:"flex-start" }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Tags</span><div style={{ display:"flex", flexWrap:"wrap", gap:4 }}>{s.tags.map(t=><span key={t} style={{ padding:"2px 8px", borderRadius:20, background:B.warmGray, fontSize:11, color:B.textMid, fontFamily:f1, fontWeight:500 }}>{t}</span>)}</div></div>}
               </div>
-              <div style={{ display:"flex", gap:8, marginTop:20, flexWrap:"wrap" }} onClick={e=>e.stopPropagation()}>
-                <button onClick={()=>{setShowDetail(null);setShowHistory(s);}} style={{ ...btnS, flex:1, minWidth:80 }}>History</button>
-                {canManageSupply(userProfile) && <button onClick={()=>{setShowDetail(null);setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity??5, unit:s.unit||"each", tags:s.tags||[] });setShowEditSupply(s);}} style={{ ...btnS, flex:1, minWidth:80 }}>Edit</button>}
-                <button onClick={()=>{setShowDetail(null);setUseForm({ qty:"1", purpose:"" });setShowUse(s);}} style={{ ...btnS, flex:1, minWidth:80 }}>Use</button>
-                <button onClick={()=>{setShowDetail(null);setRestockForm({ qty:"", source:"" });setShowRestock(s);}} style={{ ...btnP, flex:1, minWidth:80 }}>Restock</button>
-              </div>
+              {!detailGone && <div style={{ display:"flex", gap:8, marginTop:20, flexWrap:"wrap" }}>
+                {supplyActions(s, () => setShowDetail(null))}
+              </div>}
+              {!detailGone && isAdmin && <button onClick={()=>handleDelete(s)} style={{ ...btnD, marginTop:14, padding:"8px 14px", fontSize:13, minHeight:isMobile?44:36 }}>Delete supply</button>}
             </>
           );
         })()}

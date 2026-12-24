@@ -45,7 +45,7 @@ Reviewers: Codex, Gemini.
    claim success when the reservation update fails, and a bundle with failures shows
    an error and stays open.
 
-## Batch 2 — screens
+## Batch 2 — screens (built 2026-12-24; web only, no rules change)
 
 1. Search matches location, Space and tags.
 2. Retired items: Restore button (whoever may retire), show reason/date/notes, and
@@ -77,7 +77,7 @@ label instead.
 
 Camera scanning, label printing (Safari may block the popup because it opens after
 an `await`), and AI photo identification with full-size phone photos (sent without
-resizing). Check each on a real phone during Batch 2.
+resizing). Not covered by Batch 2's sandbox run: each still needs a real phone.
 
 ## Verification per batch
 

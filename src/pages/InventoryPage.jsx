@@ -23,12 +23,12 @@ const InvLoadingFallback = () => (
   </div>
 );
 
-export function InventoryPage({ store, userProfile, initialItemId, scannedItemId, onScannedItemConsumed }) {
+export function InventoryPage({ store, userProfile, scannedItemId, onScannedItemConsumed }) {
   const isMobile = useContext(MobileCtx);
 
   const [selected, setSelected] = useState(() => {
     // A deep-link (?item=) or scan must land on the Items board, whatever was saved.
-    if (initialItemId || scannedItemId) return 'items';
+    if (scannedItemId) return 'items';
     const saved = localStorage.getItem('inventoryCategory');
     return saved === 'supplies' ? 'supplies' : 'items';
   });
@@ -65,7 +65,7 @@ export function InventoryPage({ store, userProfile, initialItemId, scannedItemId
       <Suspense fallback={<InvLoadingFallback />}>
         {selected === 'supplies'
           ? <SuppliesPage store={store} userProfile={userProfile} />
-          : <ItemsPage store={store} userProfile={userProfile} initialItemId={initialItemId} scannedItemId={scannedItemId} onScannedItemConsumed={onScannedItemConsumed} />}
+          : <ItemsPage store={store} userProfile={userProfile} scannedItemId={scannedItemId} onScannedItemConsumed={onScannedItemConsumed} />}
       </Suspense>
     </div>
   );

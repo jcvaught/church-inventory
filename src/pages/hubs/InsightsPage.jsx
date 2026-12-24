@@ -307,7 +307,7 @@ function SeasonalSection({ activityLog, isMobile }) {
 /* ─── Financial & Depreciation Section ───────────────────── */
 
 function FinancialSection({ items, isMobile: _isMobile }) {
-  const today = new Date();
+  const today = localDateStr(new Date());
 
   const financialItems = useMemo(() =>
     items.filter(i => i.status !== 'Disposed' && (i.purchasePrice != null || i.estimatedValue != null))
@@ -323,7 +323,7 @@ function FinancialSection({ items, isMobile: _isMobile }) {
     in90.setDate(in90.getDate() + 90);
     return items
       .filter(i => i.warrantyExpiry && i.status !== 'Disposed')
-      .filter(i => new Date(i.warrantyExpiry) <= in90)
+      .filter(i => i.warrantyExpiry <= localDateStr(in90))
       .sort((a, b) => a.warrantyExpiry.localeCompare(b.warrantyExpiry));
   }, [items]);
 
@@ -354,8 +354,8 @@ function FinancialSection({ items, isMobile: _isMobile }) {
           {warrantyAlerts.map(i => (
             <div key={i._docId} style={{ fontSize: 13, color: B.textDark, display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}>
               <span>{i.description}</span>
-              <span style={{ color: new Date(i.warrantyExpiry) < today ? B.red : B.textMid, fontWeight: 600 }}>
-                {new Date(i.warrantyExpiry) < today ? 'EXPIRED' : 'Expires'} {i.warrantyExpiry}
+              <span style={{ color: i.warrantyExpiry < today ? B.red : B.textMid, fontWeight: 600 }}>
+                {i.warrantyExpiry < today ? 'EXPIRED' : 'Expires'} {i.warrantyExpiry}
               </span>
             </div>
           ))}
