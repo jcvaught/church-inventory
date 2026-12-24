@@ -6,6 +6,15 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-24 — Inventory hub: saves are honest, moves cannot lose a record (COH-018 Batch 0)
+
+Found by a three-way review (Claude, Codex, Gemini) of Items + Supplies. In a lapsed church, "Move to Supplies" deleted the item,
+created nothing and said "Moved": the store swallowed the blocked create and the page went on to delete. Moves are now one
+transaction (`moveItemToSupply` / `moveSupplyToItem`), and every item/supply write in `useFirestore.js` returns whether it saved;
+pages, reservation checkout and bundle checkout check it before closing a form or saying "saved". Page messages moved to
+`FlashToast.jsx`, above dialogs, with errors in red. Owner decision: a return marked "Damaged" goes to Under Repair, and Mark
+Repaired sets its condition back to Good. The rest is planned in `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`.
+
 ## 2026-12-23 — AI summaries are opt-in per church; Privacy Policy names Anthropic
 
 The dashboard's "What needs attention" panel sent flagged records to Anthropic whenever an admin opened the dashboard, for every

@@ -335,7 +335,7 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="Checking out and returning items">
               <P>Open an item and click <strong>Check Out</strong>. Enter who has it and an optional due date. The status changes to <em>Checked Out</em> and the action is logged.</P>
-              <P>To return, open the item and click <strong>Return</strong>. You'll be asked for the item's condition.</P>
+              <P>To return, open the item and click <strong>Return</strong>. You'll be asked for the item's condition. If you choose <strong>Damaged</strong>, the item moves to <em>Under Repair</em> instead of Available.</P>
               <Tip>Use <strong>Bulk Actions</strong> (☑ Select button) to check out or return multiple items at once.</Tip>
             </Accordion>
 

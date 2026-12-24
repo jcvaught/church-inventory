@@ -546,7 +546,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
     }
     setSaving(true);
     try {
-      await checkOutItem(res.itemDocId, {
+      const ok = await checkOutItem(res.itemDocId, {
         itemId: res.itemId,
         person: res.requestedByName,
         purpose: res.purpose || res.eventName,
@@ -554,6 +554,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         date: localDateStr(new Date()),
         returnDate: res.returnDate || res.eventDate,
       }, userId, userName);
+      if (!ok) { setSaving(false); return; } // item not checked out; leave the reservation as it was
       await updateReservation(res._docId, { status:RES_STATUS.CHECKED_OUT, checkedOutAt:new Date().toISOString() });
       flash("Item checked out from reservation!");
       setShowDetail(null);

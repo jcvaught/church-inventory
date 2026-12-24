@@ -4,6 +4,12 @@
 // tag: 'New' | 'Improved' | 'Fixed'. Keep it about what the user gets, not how.
 export const WHATS_NEW = [
   {
+    date: '2026-12-24',
+    tag: 'Improved',
+    title: 'Damaged items go straight to repair',
+    body: "When you return an item and mark it Damaged, it now moves to Under Repair instead of showing as Available. We also fixed Inventory messages: if something can't be saved, you'll see why and your form stays open.",
+  },
+  {
     date: '2026-10-18',
     tag: 'Fixed',
     title: 'An open task stays open when someone else edits it',

@@ -5,6 +5,7 @@ import { B, f1, inp, btnP, btnS, btnD } from '../components/brand/tokens.js';
 import { MobileCtx } from '../hooks/useMobile.js';
 import { Modal } from '../components/primitives/Modal.jsx';
 import { FF } from '../components/primitives/FF.jsx';
+import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportSuppliesCSV } from '../utils/csv.js';
 import { canManageSupply } from '../utils/roleHelpers.js';
@@ -25,7 +26,7 @@ function generateId(description, existingIds) {
 }
 
 export function SuppliesPage({ store, userProfile }) {
-  const { supplies, settings, activityLog, items, rooms, addSupply, addItem, updateSupply, useSupply, restockSupply, deleteSupply, updateSettings } = store;
+  const { supplies, settings, activityLog, items, rooms, addSupply, moveSupplyToItem, updateSupply, useSupply, restockSupply, deleteSupply, updateSettings } = store;
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const isMobile = useContext(MobileCtx);
 
@@ -62,7 +63,7 @@ export function SuppliesPage({ store, userProfile }) {
   const [useForm, setUseForm] = useState({ qty:"1", purpose:"" });
   const [restockForm, setRestockForm] = useState({ qty:"", source:"" });
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState(null);
+  const { msg, flash, flashError, clearFlash } = useFlash();
   const { confirm, ConfirmHost } = useConfirm();
   const [photoPreview, setPhotoPreview] = useState(null);
   const [identifying, setIdentifying] = useState(false);
@@ -80,7 +81,6 @@ export function SuppliesPage({ store, userProfile }) {
   const [showMoveToItem, setShowMoveToItem] = useState(null);
   const [moveItemForm, setMoveItemForm] = useState({ itemId: "", notes: "" });
 
-  function flash(text, isError = false) { setMsg({ text, isError }); setTimeout(() => setMsg(null), 5000); }
 
   useEffect(() => { localStorage.setItem("sup_locationFilter", locationFilter); }, [locationFilter]);
   useEffect(() => { localStorage.setItem("sup_spaceFilter", spaceFilter); }, [spaceFilter]);
@@ -114,10 +114,10 @@ export function SuppliesPage({ store, userProfile }) {
           return u;
         });
       } else {
-        flash('Could not identify item — try again or enter manually.');
+        flashError('Could not identify item — try again or enter manually.');
       }
     } catch {
-      flash('Identification failed — try again or enter manually.');
+      flashError('Identification failed — try again or enter manually.');
     } finally {
       setIdentifying(false);
     }
@@ -143,13 +143,13 @@ export function SuppliesPage({ store, userProfile }) {
   // ── Add ──
   async function handleAdd() {
     if (!supForm.supplyId.trim() || !supForm.description.trim()) return;
-    if (supForm.supplyId.trim().length < 3) { flash("Supply ID must be at least 3 characters."); return; }
+    if (supForm.supplyId.trim().length < 3) { flashError("Supply ID must be at least 3 characters."); return; }
     const duplicate = supplies.find(s => s.supplyId === supForm.supplyId.trim());
-    if (duplicate) { flash(`Supply ID "${supForm.supplyId.trim()}" already exists. Use a unique ID.`); return; }
-    if (Number(supForm.quantity) < 0) { flash("Quantity cannot be negative."); return; }
-    if (Number(supForm.minQuantity) < 0) { flash("Minimum quantity cannot be negative."); return; }
+    if (duplicate) { flashError(`Supply ID "${supForm.supplyId.trim()}" already exists. Use a unique ID.`); return; }
+    if (Number(supForm.quantity) < 0) { flashError("Quantity cannot be negative."); return; }
+    if (Number(supForm.minQuantity) < 0) { flashError("Minimum quantity cannot be negative."); return; }
     setSaving(true);
-    await addSupply({
+    const ok = await addSupply({
       supplyId: supForm.supplyId.trim(),
       description: supForm.description.trim(),
       location: supForm.location,
@@ -161,6 +161,7 @@ export function SuppliesPage({ store, userProfile }) {
       unit: supForm.unit || "each",
       tags: supForm.tags || []
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setShowAdd(false);
     setSupForm(emptySupply);
         setPhotoPreview(null);
@@ -171,8 +172,8 @@ export function SuppliesPage({ store, userProfile }) {
   // ── Edit Supply ──
   async function handleEditSupply() {
     if (!showEditSupply || !editSupForm.description.trim()) return;
-    if (Number(editSupForm.minQuantity) < 0) { flash("Minimum quantity cannot be negative."); return; }
-    if (isAdmin && Number(editSupForm.quantity) < 0) { flash("Quantity cannot be negative."); return; }
+    if (Number(editSupForm.minQuantity) < 0) { flashError("Minimum quantity cannot be negative."); return; }
+    if (isAdmin && Number(editSupForm.quantity) < 0) { flashError("Quantity cannot be negative."); return; }
     setSaving(true);
     const updates = {
       supplyId: showEditSupply.supplyId,
@@ -186,7 +187,8 @@ export function SuppliesPage({ store, userProfile }) {
       tags: editSupForm.tags || []
     };
     if (isAdmin) updates.quantity = Number(editSupForm.quantity) || 0;
-    await updateSupply(showEditSupply._docId, updates, userId, userName);
+    const ok = await updateSupply(showEditSupply._docId, updates, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setShowEditSupply(null);
     setSaving(false);
     flash("Supply updated!");
@@ -195,13 +197,14 @@ export function SuppliesPage({ store, userProfile }) {
   // ── Use ──
   async function handleUse() {
     if (!showUse || !useForm.qty || Number(useForm.qty) <= 0) return;
-    if (Number(useForm.qty) > (showUse.quantity || 0)) { flash("Cannot exceed current stock."); return; }
+    if (Number(useForm.qty) > (showUse.quantity || 0)) { flashError("Cannot exceed current stock."); return; }
     setSaving(true);
     // eslint-disable-next-line react-hooks/rules-of-hooks
-    await useSupply(showUse._docId, {
+    const ok = await useSupply(showUse._docId, {
       qty: useForm.qty,
       purpose: useForm.purpose
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setShowUse(null);
     setUseForm({ qty:"1", purpose:"" });
     setSaving(false);
@@ -212,10 +215,11 @@ export function SuppliesPage({ store, userProfile }) {
   async function handleRestock() {
     if (!showRestock || !restockForm.qty || Number(restockForm.qty) <= 0) return;
     setSaving(true);
-    await restockSupply(showRestock._docId, {
+    const ok = await restockSupply(showRestock._docId, {
       qty: restockForm.qty,
       source: restockForm.source
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setShowRestock(null);
     setRestockForm({ qty:"", source:"" });
     setSaving(false);
@@ -232,18 +236,17 @@ export function SuppliesPage({ store, userProfile }) {
       typeToConfirm: s.supplyId,
     });
     if (!ok) return;
-    await deleteSupply(s._docId, s.supplyId, userId, userName);
-    flash("Supply deleted.");
+    if (await deleteSupply(s._docId, s.supplyId, userId, userName)) flash("Supply deleted.");
   }
 
   // ── Move to Inventory ──
   async function handleMoveToItem() {
     if (!showMoveToItem) return;
     const id = moveItemForm.itemId.trim();
-    if (id.length < 3) { flash("Item ID must be at least 3 characters."); return; }
-    if (items.some(i => i.itemId === id)) { flash("An item with that ID already exists."); return; }
+    if (id.length < 3) { flashError("Item ID must be at least 3 characters."); return; }
+    if (items.some(i => i.itemId === id)) { flashError("An item with that ID already exists."); return; }
     setSaving(true);
-    await addItem({
+    const ok = await moveSupplyToItem(showMoveToItem._docId, showMoveToItem.supplyId, {
       itemId: id,
       description: showMoveToItem.description,
       location: showMoveToItem.location || "",
@@ -251,11 +254,12 @@ export function SuppliesPage({ store, userProfile }) {
       roomName: showMoveToItem.roomName || "",
       ministry: showMoveToItem.ministry || "",
       status: "Available",
+      condition: "Good",
       tags: showMoveToItem.tags || [],
-      notes: moveItemForm.notes || "",
-    }, userId, userName);
-    await deleteSupply(showMoveToItem._docId, showMoveToItem.supplyId, userId, userName);
+      notes: moveItemForm.notes || showMoveToItem.notes || "",
+    }, userId);
     setSaving(false);
+    if (!ok) return;
     setShowMoveToItem(null);
     flash("Moved to inventory.");
   }
@@ -302,7 +306,7 @@ export function SuppliesPage({ store, userProfile }) {
         </div>
       </div>
 
-      {msg && <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', background:msg.isError?'#FEE8E8':B.tealPale, border:`1px solid ${msg.isError?'#FECACA':B.teal}`, borderRadius:10, padding:"10px 16px", marginBottom:16, color:msg.isError?B.red:B.teal, fontWeight:600, fontSize:13, fontFamily:f1 }}><span>{msg.text}</span><button onClick={()=>setMsg(null)} style={{ border:'none', background:'none', cursor:'pointer', color:'inherit', fontSize:16, lineHeight:1, marginLeft:8, padding:'0 2px', fontWeight:700 }}>&times;</button></div>}
+      <FlashToast msg={msg} onClose={clearFlash} />
 
       {/* Low Stock Banner */}
       {lowCount > 0 && (

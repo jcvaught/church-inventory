@@ -7,6 +7,7 @@ import { MobileCtx } from '../hooks/useMobile.js';
 import { Modal } from '../components/primitives/Modal.jsx';
 import { FF } from '../components/primitives/FF.jsx';
 import { Badge } from '../components/primitives/Badge.jsx';
+import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { UndoToast } from '../components/primitives/UndoToast.jsx';
 import { EmojiIcon } from '../components/primitives/EmojiIcon.jsx';
@@ -35,7 +36,7 @@ function generateId(description, existingIds) {
 }
 
 export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, onScannedItemConsumed }) {
-  const { items, supplies, settings, config, activityLog, rooms, addItem, addSupply, updateItem, checkOutItem, returnItem, retireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, updateSettings } = store;
+  const { items, supplies, settings, config, activityLog, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, updateSettings } = store;
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const _isMobile = useContext(MobileCtx);
   const activeItems = useMemo(() => items.filter(i => i.status !== ITEM_STATUS.DISPOSED), [items]);
@@ -103,7 +104,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     if (!scannedItemId || !items.length) return;
     const found = items.find(i => i.itemId === scannedItemId);
     if (found) { setActiveModal({ type: 'detail', item: found }); }
-    else { flash(`No item found with ID "${scannedItemId}"`); }
+    else { flashError(`No item found with ID "${scannedItemId}"`); }
     onScannedItemConsumed?.();
   }, [scannedItemId, items]);
 
@@ -141,7 +142,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   const [repairForm, setRepairForm] = useState({ issue:"", handler:"", expectedDate:"" });
   const [retireForm, setRetireForm] = useState({ reason:"Broken", date:"", notes:"", recoveryValue:"" });
   const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState(null);
+  const { msg, flash, flashError, clearFlash } = useFlash();
   const [undo, setUndo] = useState(null);
   const { confirm, ConfirmHost } = useConfirm();
   const [showMoveToSupply, setShowMoveToSupply] = useState(null);
@@ -169,7 +170,6 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   }), [showDisposed, disposedItems, activeItems, search, statusFilter, locationFilter, spaceFilter, ministryFilter]);
 
   // Helpers
-  function flash(text, isError = false) { setMsg({ text, isError }); setTimeout(() => setMsg(null), 5000); }
 
   // Link an item to a reservable Space (room-scoped inventory). Denormalizes the
   // room name for display/CSV; prefills the free-text Location if it's still empty.
@@ -200,10 +200,10 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           return u;
         });
       } else {
-        flash('Could not identify item — try again or enter manually.');
+        flashError('Could not identify item — try again or enter manually.');
       }
     } catch {
-      flash('Could not identify item — try again or enter manually.');
+      flashError('Could not identify item — try again or enter manually.');
     }
     setIdentifying(false);
   }
@@ -211,6 +211,17 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   function exitBulkMode() { setBulkMode(false); setSelectedIds(new Set()); }
   function toggleSelect(docId) {
     setSelectedIds(prev => { const n = new Set(prev); n.has(docId) ? n.delete(docId) : n.add(docId); return n; });
+  }
+
+  // Close out a bulk action honestly: report what was saved, and leave only the
+  // records that failed selected so they can be retried.
+  function finishBulk(targets, results, doneText) {
+    setSaving(false);
+    setBulkModal(null);
+    const failed = targets.filter((_, i) => !results[i]);
+    if (!failed.length) { exitBulkMode(); flash(doneText); return; }
+    setSelectedIds(new Set(failed.map(i => i._docId)));
+    flashError(`${failed.length} of ${targets.length} item${targets.length !== 1 ? 's' : ''} could not be saved and ${failed.length !== 1 ? 'are' : 'is'} still selected.`);
   }
 
   // ── Bulk Checkout ──
@@ -223,21 +234,18 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
     else setBulkModal('co');
   }
   async function handleBulkCheckout() {
-    if (!coForm.person.trim()) { flash('Please enter who is checking out the items.'); return; }
-    if (coForm.returnDate && coForm.date && coForm.returnDate < coForm.date) { flash('Return date cannot be before checkout date.'); return; }
+    if (!coForm.person.trim()) { flashError('Please enter who is checking out the items.'); return; }
+    if (coForm.returnDate && coForm.date && coForm.returnDate < coForm.date) { flashError('Return date cannot be before checkout date.'); return; }
     if (!await confirm({
       title: 'Check out items?',
       message: `Check out ${bulkCoItems.length} item${bulkCoItems.length !== 1 ? 's' : ''}?`,
       confirmLabel: 'Check out',
     })) return;
     setSaving(true);
-    await Promise.all(bulkCoItems.map(item =>
+    const results = await Promise.all(bulkCoItems.map(item =>
       checkOutItem(item._docId, { itemId:item.itemId, person:coForm.person.trim(), purpose:coForm.purpose.trim(), ministry:coForm.ministry, date:coForm.date, returnDate:coForm.returnDate }, userId, userName)
     ));
-    setSaving(false);
-    setBulkModal(null);
-    exitBulkMode();
-    flash(`${bulkCoItems.length} item${bulkCoItems.length !== 1 ? 's' : ''} checked out.`);
+    finishBulk(bulkCoItems, results, `${bulkCoItems.length} item${bulkCoItems.length !== 1 ? 's' : ''} checked out.`);
   }
 
   // ── Bulk Return ──
@@ -255,18 +263,15 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       confirmLabel: 'Return',
     })) return;
     setSaving(true);
-    await Promise.all(bulkRetItems.map(item =>
+    const results = await Promise.all(bulkRetItems.map(item =>
       returnItem(item._docId, { itemId:item.itemId, condition:bulkRetCondition, person:item.assignedTo||'' }, userId, userName)
     ));
-    setSaving(false);
-    setBulkModal(null);
-    exitBulkMode();
-    flash(`${bulkRetItems.length} item${bulkRetItems.length !== 1 ? 's' : ''} returned.`);
+    finishBulk(bulkRetItems, results, `${bulkRetItems.length} item${bulkRetItems.length !== 1 ? 's' : ''} returned${bulkRetCondition === 'Damaged' ? ' and moved to Under Repair' : ''}.`);
   }
 
   // ── Bulk Location ──
   async function handleBulkLocation() {
-    if (!bulkNewLoc) { flash('Please select a location.'); return; }
+    if (!bulkNewLoc) { flashError('Please select a location.'); return; }
     const sel = displayItems.filter(i => selectedIds.has(i._docId));
     if (!await confirm({
       title: 'Move items?',
@@ -274,13 +279,10 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       confirmLabel: 'Move',
     })) return;
     setSaving(true);
-    await Promise.all(sel.map(item =>
+    const results = await Promise.all(sel.map(item =>
       updateItem(item._docId, { location:bulkNewLoc }, userId, userName)
     ));
-    setSaving(false);
-    setBulkModal(null);
-    exitBulkMode();
-    flash(`${sel.length} item${sel.length !== 1 ? 's' : ''} moved to ${bulkNewLoc}.`);
+    finishBulk(sel, results, `${sel.length} item${sel.length !== 1 ? 's' : ''} moved to ${bulkNewLoc}.`);
   }
 
   // ── Bulk Export ──
@@ -289,9 +291,9 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   // ── Add Item ──
   async function handleAdd() {
     if (!itemForm.itemId.trim() || !itemForm.description.trim()) return;
-    if (itemForm.itemId.trim().length < 3) { flash("Item ID must be at least 3 characters."); return; }
+    if (itemForm.itemId.trim().length < 3) { flashError("Item ID must be at least 3 characters."); return; }
     const duplicate = items.find(i => i.itemId === itemForm.itemId.trim());
-    if (duplicate) { flash(`Item ID "${itemForm.itemId.trim()}" already exists. Use a unique ID.`); return; }
+    if (duplicate) { flashError(`Item ID "${itemForm.itemId.trim()}" already exists. Use a unique ID.`); return; }
     setSaving(true);
     let photoUrl = "";
     if (photoFile) {
@@ -304,11 +306,11 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
         setPhotoFile(null);
         setPhotoPreview(null);
         setSaving(false);
-        flash('Photo upload failed. Remove the photo or try a smaller image, then save again.');
+        flashError('Photo upload failed. Remove the photo or try a smaller image, then save again.');
         return;
       }
     }
-    await addItem({
+    const ok = await addItem({
       itemId: itemForm.itemId.trim(),
       description: itemForm.description.trim(),
       location: itemForm.location,
@@ -328,6 +330,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       warrantyExpiry: itemForm.warrantyExpiry || null,
       estimatedValue: itemForm.estimatedValue !== "" ? Number(itemForm.estimatedValue) : null,
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setItemForm(emptyItem);
     setPhotoFile(null);
@@ -339,9 +342,9 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   // ── Edit Item ──
   async function handleEdit() {
     if (!showEdit) return;
-    if (itemForm.itemId.trim().length < 3) { flash("Item ID must be at least 3 characters."); return; }
+    if (itemForm.itemId.trim().length < 3) { flashError("Item ID must be at least 3 characters."); return; }
     const duplicate = items.find(i => i.itemId === itemForm.itemId.trim() && i._docId !== showEdit._docId);
-    if (duplicate) { flash(`Item ID "${itemForm.itemId.trim()}" is already used by another item.`); return; }
+    if (duplicate) { flashError(`Item ID "${itemForm.itemId.trim()}" is already used by another item.`); return; }
     setSaving(true);
     let photoUrl = showEdit.photoUrl || "";
     if (photoFile) {
@@ -350,9 +353,13 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
         const sRef = storageRef(storage, `churches/${userProfile.churchId}/items/${itemForm.itemId.trim()}-${Date.now()}`);
         await uploadBytes(sRef, resized, { contentType: 'image/jpeg' });
         photoUrl = await getDownloadURL(sRef);
-      } catch { flash('Photo upload failed — item saved without photo.'); }
+      } catch {
+        setSaving(false);
+        flashError('Photo upload failed, so nothing was saved. Try a smaller image, or close and reopen Edit to save without it.');
+        return;
+      }
     }
-    await updateItem(showEdit._docId, {
+    const ok = await updateItem(showEdit._docId, {
       itemId: itemForm.itemId.trim(),
       description: itemForm.description.trim(),
       location: itemForm.location,
@@ -368,6 +375,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       warrantyExpiry: itemForm.warrantyExpiry || null,
       estimatedValue: itemForm.estimatedValue !== "" ? Number(itemForm.estimatedValue) : null,
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setPhotoFile(null);
     setPhotoPreview(null);
@@ -379,9 +387,9 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   async function handleCheckOut() {
     if (!showCheckOut || !coForm.person.trim()) return;
     const checkoutDate = coForm.date || today;
-    if (coForm.returnDate && coForm.returnDate < checkoutDate) { flash("Return date cannot be before the check-out date."); return; }
+    if (coForm.returnDate && coForm.returnDate < checkoutDate) { flashError("Return date cannot be before the check-out date."); return; }
     setSaving(true);
-    await checkOutItem(showCheckOut._docId, {
+    const ok = await checkOutItem(showCheckOut._docId, {
       itemId: showCheckOut.itemId,
       person: coForm.person.trim(),
       purpose: coForm.purpose,
@@ -389,6 +397,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       date: coForm.date || today,
       returnDate: coForm.returnDate
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setCoForm({ person:"", purpose:"", ministry:"", date:"", returnDate:"" });
     setSaving(false);
@@ -399,27 +408,29 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   async function handleReturn() {
     if (!showReturn) return;
     setSaving(true);
-    await returnItem(showReturn._docId, {
+    const ok = await returnItem(showReturn._docId, {
       itemId: showReturn.itemId,
       condition: retForm.condition,
       person: showReturn.assignedTo
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setRetForm({ condition:"Good", notes:"" });
     setSaving(false);
-    flash("Item returned!");
+    flash(retForm.condition === 'Damaged' ? "Item returned and moved to Under Repair." : "Item returned!");
   }
 
   // ── Mark Repair ──
   async function handleRepair() {
     if (!showRepair || !repairForm.issue.trim()) return;
     setSaving(true);
-    await markRepair(showRepair._docId, {
+    const ok = await markRepair(showRepair._docId, {
       itemId: showRepair.itemId,
       issue: repairForm.issue.trim(),
       handler: repairForm.handler,
       expectedDate: repairForm.expectedDate
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setRepairForm({ issue:"", handler:"", expectedDate:"" });
     setSaving(false);
@@ -429,24 +440,25 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   // ── Mark Repaired ──
   async function handleRepaired(item) {
     setSaving(true);
-    await markRepaired(item._docId, { itemId: item.itemId }, userId, userName);
+    const ok = await markRepaired(item._docId, { itemId: item.itemId, condition: item.condition }, userId, userName);
     setSaving(false);
-    flash("Item marked as repaired!");
+    if (ok) flash("Item marked as repaired!");
   }
 
   // ── Retire ──
   async function handleRetire() {
     if (!showRetire) return;
-    if (retireForm.recoveryValue !== "" && Number(retireForm.recoveryValue) < 0) { flash("Recovery value cannot be negative."); return; }
+    if (retireForm.recoveryValue !== "" && Number(retireForm.recoveryValue) < 0) { flashError("Recovery value cannot be negative."); return; }
     const target = showRetire;
     setSaving(true);
-    await retireItem(target._docId, {
+    const ok = await retireItem(target._docId, {
       itemId: target.itemId,
       reason: retireForm.reason,
       date: retireForm.date || today,
       notes: retireForm.notes,
       recoveryValue: retireForm.recoveryValue ? Number(retireForm.recoveryValue) : null
     }, userId, userName);
+    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setRetireForm({ reason:"Broken", date:"", notes:"", recoveryValue:"" });
     setSaving(false);
@@ -470,7 +482,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       typeToConfirm: item.itemId,
     });
     if (!ok) return;
-    await deleteItem(item._docId, item.itemId, userId, userName);
+    if (!await deleteItem(item._docId, item.itemId, userId, userName)) return;
     setActiveModal(null);
     flash("Item deleted.");
   }
@@ -479,22 +491,25 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
   async function handleMoveToSupply() {
     if (!showMoveToSupply) return;
     const id = moveSupplyForm.supplyId.trim();
-    if (id.length < 3) { flash("Supply ID must be at least 3 characters."); return; }
-    if (supplies.some(s => s.supplyId === id)) { flash("A supply with that ID already exists."); return; }
-    if (Number(moveSupplyForm.quantity) < 0) { flash("Quantity cannot be negative."); return; }
+    if (id.length < 3) { flashError("Supply ID must be at least 3 characters."); return; }
+    if (supplies.some(s => s.supplyId === id)) { flashError("A supply with that ID already exists."); return; }
+    if (Number(moveSupplyForm.quantity) < 0) { flashError("Quantity cannot be negative."); return; }
     setSaving(true);
-    await addSupply({
+    const ok = await moveItemToSupply(showMoveToSupply._docId, showMoveToSupply.itemId, {
       supplyId: id,
       description: showMoveToSupply.description,
       location: showMoveToSupply.location || "",
+      roomDocId: showMoveToSupply.roomDocId || "",
+      roomName: showMoveToSupply.roomName || "",
       ministry: showMoveToSupply.ministry || "",
       tags: showMoveToSupply.tags || [],
+      notes: showMoveToSupply.notes || "",
       quantity: Number(moveSupplyForm.quantity) || 0,
       minQuantity: Number(moveSupplyForm.minQuantity) || 5,
       unit: moveSupplyForm.unit || "each",
-    }, userId, userName);
-    await deleteItem(showMoveToSupply._docId, showMoveToSupply.itemId, userId, userName);
+    }, userId);
     setSaving(false);
+    if (!ok) return;
     setShowMoveToSupply(null);
     flash("Moved to supplies.");
   }
@@ -534,7 +549,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       roomDocId: item.roomDocId || "",
       roomName: item.roomName || "",
       ministry: item.ministry || "",
-      condition: item.condition || "Good",
+      condition: item.condition === "Damaged" ? "Good" : item.condition || "Good", // the copy is a different, available item
       notes: item.notes || "",
       tags: item.tags || [],
       status: ITEM_STATUS.AVAILABLE,
@@ -650,16 +665,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
         </div>
       </div>
 
-      {/* Success message */}
-      {msg && (
-        <div style={{ position:'relative', overflow:'hidden', background:msg.isError?'#FEE8E8':B.tealPale, border:`1px solid ${msg.isError?'#FECACA':B.teal}`, borderRadius:10, marginBottom:16, color:msg.isError?B.red:B.teal, fontWeight:600, fontSize:13, fontFamily:f1 }}>
-          <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:"10px 16px" }}>
-            <span>{msg.text}</span>
-            <button onClick={()=>setMsg(null)} style={{ border:'none', background:'none', cursor:'pointer', color:'inherit', fontSize:16, lineHeight:1, marginLeft:8, padding:'0 2px', fontWeight:700 }}>&times;</button>
-          </div>
-          <div key={msg.text + msg.isError} aria-hidden="true" style={{ position:'absolute', left:0, bottom:0, height:2, background:'currentColor', opacity:.4, animation:'coh-toast-countdown 5s linear forwards' }} />
-        </div>
-      )}
+      <FlashToast msg={msg} onClose={clearFlash} />
 
       {/* Public Requests Panel — admin only */}
       {isAdmin && publicRequests?.length > 0 && (
@@ -915,7 +921,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
       {showMoveToSupply && (
         <Modal open={!!showMoveToSupply} onClose={()=>setShowMoveToSupply(null)} title={`Move to Supplies: ${showMoveToSupply?.description||""}`}>
           <p style={{ fontSize:13, color:B.textMid, marginBottom:16 }}>
-            Description, location, ministry, and tags will carry over. The inventory record will be permanently deleted.
+            Description, location, ministry, tags, and notes will carry over. The inventory record will be permanently deleted.
           </p>
           <FF label="Supply ID" required>
             <input style={inp} value={moveSupplyForm.supplyId} onChange={e=>setMoveSupplyForm({...moveSupplyForm, supplyId:e.target.value})} placeholder="e.g. BATT-AA (min 3 chars)" autoFocus/>
@@ -1038,7 +1044,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           </FF>
         )}
         <FF label="Condition"><select style={inp} value={itemForm.condition} onChange={e=>setItemForm({...itemForm, condition:e.target.value})}>
-          <option value="New">New</option><option value="Good">Good</option><option value="Fair">Fair</option><option value="Poor">Poor</option>
+          <option value="New">New</option><option value="Good">Good</option><option value="Fair">Fair</option><option value="Poor">Poor</option><option value="Damaged">Damaged</option>
         </select></FF>
         <FF label="Tags">
           <div style={{ display:"flex", flexWrap:"wrap", gap:6, marginBottom: tagOptions.length > 0 ? 8 : 0 }}>
@@ -1115,6 +1121,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           <option value="Poor">Poor — Needs attention</option>
           <option value="Damaged">Damaged — Needs repair</option>
         </select></FF>
+        {retForm.condition === 'Damaged' && <p style={{ fontSize:12, color:B.textMid, margin:"0 0 14px" }}>This item will move to Under Repair instead of Available.</p>}
         <button onClick={handleReturn} disabled={saving} style={{ ...btnP, width:"100%", opacity:saving?.5:1, marginTop:4 }}>
           {saving ? "Processing..." : "Return Item"}
         </button>
@@ -1214,6 +1221,7 @@ export function ItemsPage({ store, userProfile, initialItemId, scannedItemId, on
           <option value="Poor">Poor — Needs attention</option>
           <option value="Damaged">Damaged — Needs repair</option>
         </select></FF>
+        {bulkRetCondition === 'Damaged' && <p style={{ fontSize:12, color:B.textMid, margin:"0 0 14px" }}>These items will move to Under Repair instead of Available.</p>}
         <button onClick={handleBulkReturn} disabled={saving} style={{ ...btnP, width:"100%", opacity:saving?.5:1, marginTop:4 }}>
           {saving ? "Processing..." : `Return ${bulkRetItems.length} Item${bulkRetItems.length !== 1 ? "s" : ""}`}
         </button>

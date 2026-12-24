@@ -130,13 +130,14 @@ export function CoordinationPage({ store, userProfile }) {
     try {
       let checkedOut = 0;
       let skipped = 0;
+      let failed = 0;
       for (const bi of (checkoutBundle.items || [])) {
         const full = activeItems.find(i => i._docId === bi.docId);
         if (!full || full.status === 'Checked Out' || full.status === 'Under Repair' || full.status === 'Disposed') {
           skipped++;
           continue;
         }
-        await checkOutItem(bi.docId, {
+        const ok = await checkOutItem(bi.docId, {
           itemId: bi.itemId,
           person: coForm.person,
           purpose: coForm.purpose || checkoutBundle.name,
@@ -144,9 +145,9 @@ export function CoordinationPage({ store, userProfile }) {
           date: coForm.date,
           returnDate: coForm.returnDate,
         }, userId, userName);
-        checkedOut++;
+        if (ok) checkedOut++; else failed++;
       }
-      flash(`Checked out ${checkedOut} item${checkedOut !== 1 ? 's' : ''}${skipped > 0 ? ` (${skipped} skipped — unavailable)` : ''}.`);
+      flash(`Checked out ${checkedOut} item${checkedOut !== 1 ? 's' : ''}${skipped > 0 ? ` (${skipped} skipped — unavailable)` : ''}${failed > 0 ? ` (${failed} could not be saved — try again)` : ''}.`);
       setCheckoutBundle(null);
     } catch (e) { flash('Error: ' + e.message); }
     setCheckingOut(false);

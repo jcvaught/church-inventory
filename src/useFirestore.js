@@ -571,8 +571,12 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   }, [churchId]);
 
   // ── Items ──
+  // Every item/supply write reports whether it was saved: adds return the new
+  // doc id, the rest return true; a refused, blocked or failed write returns
+  // false (handleErr/createBlocked has already shown why). Callers must check
+  // it before closing a form or saying "saved" (COH-018).
   const addItem = useCallback(async (item, userId, _userName) => {
-    if (createBlocked('item')) return;
+    if (createBlocked('item')) return false;
     try {
       const ref = await addDoc(collection(db, 'churches', churchId, 'items'), {
         ...item,
@@ -582,7 +586,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
       });
       await logActivity('add_item', item.itemId, userId, { description: item.description });
       return ref.id;
-    } catch (err) { handleErr(err); }
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const updateItem = useCallback(async (docId, updates, userId, _userName) => {
@@ -592,7 +596,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         updatedAt: new Date().toISOString()
       });
       await logActivity('edit_item', updates.itemId || docId, userId, { description: updates.description });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const checkOutItem = useCallback(async (docId, data, userId, _userName) => {
@@ -610,13 +615,17 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         ministry: data.ministry,
         expectedReturn: data.returnDate
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const returnItem = useCallback(async (docId, data, userId, _userName) => {
     try {
+      // Owner decision 2026-12-24: a damaged return goes to repair, not back on the shelf.
+      const damaged = data.condition === 'Damaged';
       await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
-        status: 'Available',
+        status: damaged ? 'Under Repair' : 'Available',
+        ...(damaged && { repairIssue: 'Returned damaged', repairHandler: '', repairExpectedDate: '' }),
         assignedTo: '',
         checkOutDate: '',
         expectedReturn: '',
@@ -627,14 +636,16 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         condition: data.condition,
         returnedBy: data.person
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const deleteItem = useCallback(async (docId, itemId, userId, _userName) => {
     try {
       await deleteDoc(doc(db, 'churches', churchId, 'items', docId));
       await logActivity('delete_item', itemId, userId);
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const retireItem = useCallback(async (docId, data, userId, _userName) => {
@@ -652,7 +663,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         reason: data.reason,
         notes: data.notes
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const markRepair = useCallback(async (docId, data, userId, _userName) => {
@@ -668,7 +680,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         issue: data.issue,
         handler: data.handler
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const markRepaired = useCallback(async (docId, data, userId, _userName) => {
@@ -678,23 +691,27 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         repairIssue: '',
         repairHandler: '',
         repairExpectedDate: '',
+        // A repaired item is no longer "Damaged"; any other condition is left alone.
+        ...(data.condition === 'Damaged' && { condition: 'Good' }),
         updatedAt: new Date().toISOString()
       });
       await logActivity('mark_repaired', data.itemId, userId, {});
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   // ── Supplies ──
   const addSupply = useCallback(async (supply, userId, _userName) => {
-    if (createBlocked('supply')) return;
+    if (createBlocked('supply')) return false;
     try {
-      await addDoc(collection(db, 'churches', churchId, 'supplies'), {
+      const ref = await addDoc(collection(db, 'churches', churchId, 'supplies'), {
         ...supply,
         createdBy: userId,
         createdAt: new Date().toISOString()
       });
       await logActivity('add_supply', supply.supplyId, userId, { description: supply.description });
-    } catch (err) { handleErr(err); }
+      return ref.id;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const useSupply = useCallback(async (docId, data, userId, _userName) => {
@@ -702,19 +719,21 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
       const ref = doc(db, 'churches', churchId, 'supplies', docId);
       let current, newQty;
       await runTransaction(db, async (tx) => {
+        current = undefined; // this callback can re-run; drop the earlier attempt's read
         const snap = await tx.get(ref);
         if (!snap.exists()) return;
         current = snap.data();
         newQty = Math.max(0, (current.quantity || 0) - Number(data.qty));
         tx.update(ref, { quantity: newQty });
       });
-      if (!current) return;
+      if (!current) { setError('That supply no longer exists.'); return false; }
       await logActivity('use_supply', current.supplyId, userId, {
         quantityUsed: Number(data.qty),
         purpose: data.purpose,
         remaining: newQty
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const restockSupply = useCallback(async (docId, data, userId, _userName) => {
@@ -722,34 +741,78 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
       const ref = doc(db, 'churches', churchId, 'supplies', docId);
       let current, newQty;
       await runTransaction(db, async (tx) => {
+        current = undefined; // this callback can re-run; drop the earlier attempt's read
         const snap = await tx.get(ref);
         if (!snap.exists()) return;
         current = snap.data();
         newQty = (current.quantity || 0) + Number(data.qty);
         tx.update(ref, { quantity: newQty, lastRestocked: new Date().toISOString() });
       });
-      if (!current) return;
+      if (!current) { setError('That supply no longer exists.'); return false; }
       await logActivity('restock', current.supplyId, userId, {
         quantityAdded: Number(data.qty),
         source: data.source,
         newTotal: newQty
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const updateSupply = useCallback(async (docId, updates, userId, _userName) => {
     try {
       await updateDoc(doc(db, 'churches', churchId, 'supplies', docId), updates);
       await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const deleteSupply = useCallback(async (docId, supplyId, userId, _userName) => {
     try {
       await deleteDoc(doc(db, 'churches', churchId, 'supplies', docId));
       await logActivity('delete_supply', supplyId, userId);
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
+
+  // ── Move between Items and Supplies ──
+  // One transaction: the new record is created and the old one deleted together,
+  // or neither happens. As two separate writes, a blocked create was followed by
+  // a delete that destroyed the record (COH-018).
+  const moveRecord = useCallback(async ({ from, to, docId, record }) => {
+    const srcRef = doc(db, 'churches', churchId, from, docId);
+    const newRef = doc(collection(db, 'churches', churchId, to));
+    return runTransaction(db, async (tx) => {
+      const snap = await tx.get(srcRef);
+      if (!snap.exists()) return false;
+      tx.set(newRef, record);
+      tx.delete(srcRef);
+      return true;
+    });
+  }, [churchId]);
+
+  const moveItemToSupply = useCallback(async (docId, itemId, supply, userId) => {
+    if (createBlocked('supply')) return false;
+    try {
+      const now = new Date().toISOString();
+      const moved = await moveRecord({ from: 'items', to: 'supplies', docId, record: { ...supply, createdBy: userId, createdAt: now } });
+      if (!moved) { setError('That item no longer exists.'); return false; }
+      await logActivity('add_supply', supply.supplyId, userId, { description: supply.description });
+      await logActivity('delete_item', itemId, userId);
+      return true;
+    } catch (err) { handleErr(err); return false; }
+  }, [churchId, moveRecord]);
+
+  const moveSupplyToItem = useCallback(async (docId, supplyId, item, userId) => {
+    if (createBlocked('item')) return false;
+    try {
+      const now = new Date().toISOString();
+      const moved = await moveRecord({ from: 'supplies', to: 'items', docId, record: { ...item, createdBy: userId, createdAt: now, updatedAt: now } });
+      if (!moved) { setError('That supply no longer exists.'); return false; }
+      await logActivity('add_item', item.itemId, userId, { description: item.description });
+      await logActivity('delete_supply', supplyId, userId);
+      return true;
+    } catch (err) { handleErr(err); return false; }
+  }, [churchId, moveRecord]);
 
   // ── Activity Log ──
   // Actor display text has one source: the authenticated profile loaded by
@@ -1810,6 +1873,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     updateSettings, updateConfig, updateChurchCode,
     addItem, updateItem, checkOutItem, returnItem, retireItem, markRepair, markRepaired, deleteItem,
     addSupply, updateSupply, useSupply, restockSupply, deleteSupply,
+    moveItemToSupply, moveSupplyToItem,
     logActivity,
     addReservation, updateReservation,
     updateUser, removeUser,
