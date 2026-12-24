@@ -9,9 +9,8 @@ First session back: the order below is FXCC-first (DEC-2026-020); confirm or
 re-rank it with John before starting #6/#2, which also still need his
 maintenance-fields answer.
 
-1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Left open, owner's call:
-   the Privacy and Terms pages still name SendGrid as the email provider (it is Brevo since 2026-06-01);
-   no email tells a volunteer that an admin removed them from a job.
+1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name
+   Brevo. Left open, owner's call: no email tells a volunteer that an admin removed them from a job.
 2. **Check the first production run of the new trial-ended email**, due with the
    2026-12-31 2am Central run: confirm "delivered" in Brevo's event log.
 

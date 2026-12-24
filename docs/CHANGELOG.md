@@ -13,6 +13,7 @@ mention email's plain text (`escapeHtml` output belongs only in the HTML part); 
 the weekly task email said "due this week" while including overdue tasks; the Shepherd digest said "Reply to John" with no `replyTo`.
 Dates in job, Insights and compliance emails are readable (`formatYmdForEmail`); SMS text is unchanged. Help, Settings, Jobs and
 Coordination no longer claim that announcements and withdrawals send email (off since 2026-05-13) or that SendGrid sends it.
+Privacy and Terms name Brevo instead of SendGrid (in use since 2026-06-01), and Privacy no longer says email is opt-in.
 Tests: `functions/test/handlers/emailWording.test.mjs`.
 
 ## 2026-12-23 — Welcome and trial emails state the flat price

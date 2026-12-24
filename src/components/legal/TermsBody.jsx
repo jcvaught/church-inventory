@@ -11,8 +11,8 @@ function P({ children }) {
 export function TermsBody() {
   return (
     <>
-      <p style={{ fontFamily: f2, fontSize: 14, color: B.textLight, margin: '0 0 6px' }}>Last updated: September 28, 2026</p>
-      <p style={{ fontFamily: f2, fontSize: 14, color: B.textLight, margin: '0 0 24px' }}>Effective: October 12, 2026. The changes in this version are to sections 2 and 5 (one plan, 90-day trial, what happens after). Accounts created before October 12, 2026 remain on the April 26, 2026 terms until then.</p>
+      <p style={{ fontFamily: f2, fontSize: 14, color: B.textLight, margin: '0 0 6px' }}>Last updated: December 23, 2026 (section 10 corrected to name our current email provider)</p>
+      <p style={{ fontFamily: f2, fontSize: 14, color: B.textLight, margin: '0 0 24px' }}>Effective: October 12, 2026. The changes that took effect on that date are to sections 2 and 5 (one plan, 90-day trial, what happens after). Accounts created before October 12, 2026 remain on the April 26, 2026 terms until then.</p>
 
       <H2>1. Acceptance of Terms</H2>
       <P>By creating an account or using ChurchOpsHub ("the Service," "we," "us," or "our"), you ("you" or "User") agree to be bound by these Terms of Service ("Terms"). If you are accepting on behalf of a church or organization, you represent that you have authority to bind that organization. If you do not agree, do not use the Service.</P>
@@ -42,7 +42,7 @@ export function TermsBody() {
       <P>The Service, including its design, software, brand, and content (excluding Your Data), is owned by or licensed to ChurchOpsHub and protected by applicable intellectual property laws. These Terms do not grant you any rights to our trademarks, logos, or proprietary technology. All rights not expressly granted are reserved.</P>
 
       <H2>10. Third-Party Services</H2>
-      <P>The Service relies on third-party providers including Google Firebase (data storage and authentication), Stripe (payment processing), Sentry (error monitoring), SendGrid (email notifications), and Twilio Programmable Messaging (optional SMS reminders). Your use of the Service is subject to those providers' terms and privacy policies. We are not responsible for the acts or omissions of third-party providers.</P>
+      <P>The Service relies on third-party providers including Google Firebase (data storage and authentication), Stripe (payment processing), Sentry (error monitoring), Brevo (email notifications), and Twilio Programmable Messaging (optional SMS reminders). Your use of the Service is subject to those providers' terms and privacy policies. We are not responsible for the acts or omissions of third-party providers.</P>
 
       <H2>11. Disclaimers</H2>
       <P>THE SERVICE IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, OR NON-INFRINGEMENT. We do not warrant that the Service will be uninterrupted, error-free, or completely secure. Use of the Service is at your own risk.</P>

@@ -11,7 +11,7 @@ function P({ children }) {
 export function PrivacyBody() {
   return (
     <>
-      <p style={{ fontFamily: f2, fontSize: 14, color: B.textLight, margin: '0 0 24px' }}>Last updated: April 26, 2026</p>
+      <p style={{ fontFamily: f2, fontSize: 14, color: B.textLight, margin: '0 0 24px' }}>Last updated: December 23, 2026</p>
 
       <H2>1. Who We Are</H2>
       <P>ChurchOpsHub ("we," "us," or "our") is a software service for churches and religious organizations. This Privacy Policy explains how we collect, use, and protect information when you use our Service at churchopshub.com. By using the Service, you agree to the practices described here.</P>
@@ -33,7 +33,7 @@ export function PrivacyBody() {
         <li style={{ marginBottom: 8 }}><strong>Google Firebase</strong> — database (Firestore), authentication, and file storage. Data is stored in US-based Google Cloud regions. <a href="https://firebase.google.com/support/privacy" target="_blank" rel="noopener noreferrer" style={{ color: B.teal }}>Firebase Privacy</a></li>
         <li style={{ marginBottom: 8 }}><strong>Stripe</strong> — payment processing. Only contacted when you subscribe to a paid plan. <a href="https://stripe.com/privacy" target="_blank" rel="noopener noreferrer" style={{ color: B.teal }}>Stripe Privacy</a></li>
         <li style={{ marginBottom: 8 }}><strong>Sentry</strong> — error monitoring. Receives error messages and stack traces when the app crashes. We configure Sentry to avoid including sensitive inventory content in error reports. <a href="https://sentry.io/privacy/" target="_blank" rel="noopener noreferrer" style={{ color: B.teal }}>Sentry Privacy</a></li>
-        <li style={{ marginBottom: 8 }}><strong>SendGrid</strong> (a Twilio company) — email notifications for reservation decisions, ticket assignments, job announcements, and task reminders. Only used if your church administrator enables this feature. <a href="https://www.twilio.com/en-us/legal/privacy" target="_blank" rel="noopener noreferrer" style={{ color: B.teal }}>Twilio Privacy</a></li>
+        <li style={{ marginBottom: 8 }}><strong>Brevo</strong> — email delivery: reservation decisions, ticket and task assignments, job notices, task reminders, summaries for administrators, and account and trial notices. Your church administrator can turn off reservation, assignment, and job emails; account and trial notices are always sent. <a href="https://www.brevo.com/legal/privacypolicy/" target="_blank" rel="noopener noreferrer" style={{ color: B.teal }}>Brevo Privacy</a></li>
         <li style={{ marginBottom: 8 }}><strong>Twilio Programmable Messaging</strong> — optional SMS reminders sent only to users who have explicitly opted in via Settings. Phone numbers are stored in your profile and transmitted to Twilio solely to deliver opted-in messages. Users may opt out at any time by replying STOP or disabling SMS in Settings. No mobile information is shared with Twilio or any other third party for marketing or promotional purposes. <a href="https://www.twilio.com/en-us/legal/privacy" target="_blank" rel="noopener noreferrer" style={{ color: B.teal }}>Twilio Privacy</a></li>
         <li style={{ marginBottom: 8 }}><strong>Google Fonts</strong> — font files loaded from Google's servers on page load. Google may collect basic request data per their standard CDN policies.</li>
       </ul>
