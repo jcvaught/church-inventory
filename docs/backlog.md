@@ -6,13 +6,23 @@ This is the canonical list of **open** work. Update it here (not scattered acros
 
 John wants ChurchOpsHub back on the near-term priority list. No start date set.
 First session back: the order below is FXCC-first (DEC-2026-020); confirm or
-re-rank it with John before starting #6/#2, which also still need his
-maintenance-fields answer.
+re-rank it with John before starting #2.
 
+0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
+   `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name
    Brevo. Left open, owner's call: no email tells a volunteer that an admin removed them from a job.
 2. **Check the first production run of the new trial-ended email**, due with the
    2026-12-31 2am Central run: confirm "delivered" in Brevo's event log.
+3. **AI summaries opt-in: check the first Monday email run**, 2026-12-28 8am church-local (FXCC and Hopeful Trails
+   should still get theirs). The dashboard was checked in the sandbox, not signed in on the live site.
+   Owner's call: a personal note to Hopeful Trails, whose summaries ran before the policy named Anthropic.
+4. **Highland's lapse (2026-10-12) has no recorded result**: check what the first real lapse did.
+5. **Shepherd rollout**: did John's "use this or stick with PCO" email go out, and do the elders want it?
+   Asked 2026-12-23, not answered.
+6. **#6 AC-07 is settled, not blocked**: DEC-2026-006 (2026-08-29) accepted member-editable maintenance and says not to
+   re-raise it. Told John 2026-12-23. The next rules gate is #2 D-8 alone, and its rule must still allow instant booking of
+   "open" rooms and members cancelling their own approved recurring bookings.
 
 ## Priority order (DEC-2026-020, 2026-09-10)
 
@@ -37,7 +47,7 @@ mid-deploy during COH-011.
 | 11 | **Ask FXCC** before Sunday-readiness, templates, or deep-linking | All three are *hypotheses*. Deep-linking is verified thin (6 of 7 search result types open only the containing hub) but its cost to FXCC is unmeasured |
 
 **Re-ranked 2026-09-23 (owner + Claude + Codex).** Working order from here:
-**▶ Next (2026-10-01):** #6 AC-07 + #2 D-8 as ONE rules gate (one deploy, adversarial
+**▶ Next (2026-10-01; superseded 2026-12-23, see "Up next" item 6):** #6 AC-07 + #2 D-8 as ONE rules gate (one deploy, adversarial
 tests, a production probe modeled on `scripts/probe-task-delete-cascade.cjs`).
 **Blocked on one owner answer:** which maintenance fields may a regular member
 change? Claude's proposed default: `status` only (comments already work);
