@@ -244,6 +244,8 @@ curl -X PATCH \
   -d '{"indexConfig":{"indexes":[{"queryScope":"COLLECTION","fields":[{"fieldPath":"uid","order":"ASCENDING"}]},{"queryScope":"COLLECTION_GROUP","fields":[{"fieldPath":"uid","order":"ASCENDING"}]}]}}'
 ```
 
+**Case C — an override REPLACES the automatic single-field indexes (COH-019, 2026-12-27).** List the `COLLECTION` entries alongside the `COLLECTION_GROUP` ones, or a per-church query that relies on that field's automatic index fails. The CLI compares only the number of entries and their directions, NOT their scope, so a scope change that keeps the count is skipped silently. Deploy indexes with `--non-interactive`, never `--force` (it deletes live-only indexes).
+
 The build is near-instant on an empty collection. **Always probe new index-dependent queries against prod after a deploy** rather than trusting `Deploy complete!`. As a safety net, `useFirestore.js:handleErr` (2026-05-27) tags Firestore `failed-precondition / requires an index` errors with `missingIndex:true` at Sentry `level: 'fatal'` and extracts the Firebase Console URL — set up a Sentry alert on that tag to catch the next regression at the first occurrence. **Until 2026-10-18 this alert could never fire:** `main.jsx` `beforeSend` dropped every `failed-precondition` exception, this one included. `src/lib/sentryFilter.js` now lets the missing-index message through (tested in `functions/test/sentry-filter.test.mjs`).
 
 ### 🟡 `vercel.json` security headers MUST allow Firebase popup sign-in (FOUR allowances)
