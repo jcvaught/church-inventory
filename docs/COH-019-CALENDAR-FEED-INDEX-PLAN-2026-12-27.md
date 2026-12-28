@@ -1,6 +1,6 @@
 # COH-019 — Calendar feed returns 500: missing `workItems.dueDate` index
 
-Status: **Plan, rev 2 — reviewed, not implemented.** Owner: Claude.
+Status: **Deployed 2026-12-27 (`2e0a2d2`), steps 1–6 verified.** Step 7 (Google's own fetch, Sentry resolve): see the workboard. Owner: Claude.
 Reviewed 2026-12-27 by Codex and Gemini: both SHIP WITH FIXES; dispositions at the end.
 
 ## Problem

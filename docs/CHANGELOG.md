@@ -6,6 +6,14 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-27 — Calendar feed returned 500 on every fetch (COH-019)
+
+The full calendar feed (`icsCalendarFeed`) failed for any church with the maintenance hub: the `workItems.dueDate` index override listed
+only COLLECTION_GROUP entries, which removes the automatic per-church index. One subscriber, 35 of 35 fetches failed from 2026-12-26.
+Added the COLLECTION entries, a unit test that pins all four (`functions/test/firestore-indexes.test.mjs`) and CLAUDE.md "Case C".
+Indexes + rules deployed; the build took about 4 minutes. Verified in production: both `dueDate` queries run, and the subscriber's feed
+returns 200 with an event count matching its records. No function code changed.
+
 ## 2026-12-24 — Inventory hub: screens (COH-018 Batch 2)
 
 Search covers location, Space and tags (`src/lib/inventoryView.js`, unit-tested). Retired items ignore the status filter, show reason,

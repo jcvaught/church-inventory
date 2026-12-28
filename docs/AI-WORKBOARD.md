@@ -23,10 +23,10 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ### COH-019 — Calendar feed returns 500 (missing `workItems.dueDate` index)
 
-- Status: **Ready — plan reviewed 2026-12-27, not implemented.** Codex and Gemini: SHIP WITH FIXES; findings dispositioned in the plan (rev 2).
+- Status: **Deployed 2026-12-27** (`2e0a2d2`; indexes + rules). Direct queries and the subscriber's feed verified (200, event count matches). Plan reviewed by Codex + Gemini, diff by Codex.
 - Plan: `docs/COH-019-CALENDAR-FEED-INDEX-PLAN-2026-12-27.md`. Owner: Claude · Reviewers: Codex, Gemini.
 - Scope: `firestore.indexes.json`, one unit test, CLAUDE.md index section. No function code.
-- Next: owner go-ahead, then implement and deploy indexes + rules.
+- Next: confirm Google Calendar's own hourly fetch logs 200, then resolve Sentry JAVASCRIPT-REACT-1R.
 
 ### COH-018 — Inventory hub review and fixes
 
