@@ -10,6 +10,8 @@ re-rank it with John before starting #2.
 
 0a. **Inventory hub fixes (COH-018)**: Batches 0–2 shipped 2026-12-24 (Gemini review of Batch 2 owed, quota resets ~12-27); Batch 3 is planned in
    `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Next is Batch 3 (form labels).
+0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: added 2026-12-29, not planned or
+   started. See "Inventory Hub (COH-020)" below.
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
    `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name
@@ -176,6 +178,34 @@ C) · photo cleanup on delete · accessibility and mobile interaction (narrowed 
 COH-012 part D) · swap-request validation against job/signup + duplicate guard
 (`firestore.rules:548-560`; COH-013 Part E). Demoted by DEC-2026-020: activation checklist, funnel
 analytics, positioning, SaaS entitlement automation.
+
+## Inventory Hub (COH-020)
+
+Added 2026-12-29 (owner asked for these on the backlog). Source: Reuben's Google Sheet "FXCC - Inventory", 198 named
+rows by room and shelf, which COH cannot hold cleanly today. Needs a plan and review before building.
+
+**Owner said (2026-12-29):** borrowing part of a quantity is real at FXCC (e.g. some of the 44 folding chairs), so it is a
+requirement; sheet Category as a tag is fine; Reuben can be made a manager; he is not sure about combining room and
+location into one field. The rest below is Claude's proposal, for the plan to settle.
+
+1. **Items get a quantity**, default 1. Things tracked individually still get their own records.
+2. **Partial checkout.** An item with a quantity shows "24 of 44 available" and can have several borrowers at once, each
+   with their own count, due date and return. Today an item has one `status` and one `assignedTo`
+   (`src/lib/itemTransitions.js`), so this reworks check out, return, repair, retire, bulk actions, move to Supplies,
+   reservations, bundles, and every reader of `status`/`assignedTo` (list them first). Two people must not be able to
+   take the same units.
+3. **Room + Spot.** `location` stays as the room; a new optional spot field holds "Metal Cabinet Two", with
+   suggestions based on the room. Finer detail ("2nd Drawer") stays in notes. Filters and reports by location keep
+   working. Not the deferred place-model merge (Shape B).
+4. **Supplies can be "not counted", and low-stock alerts are optional.** Today a blank count is 0 and a blank minimum is
+   5, and 0 counts as low even with a minimum of 0. About 60 sheet rows have no quantity. Check the low-stock digest too.
+5. **One view of everything in a room or spot**, Items and Supplies together. Can follow the import.
+6. **Import the sheet once, after 1-4.** COH has no import, so a one-time script: dry run and Items/Supplies split
+   to the owner first, everything tagged so the batch can be found or undone, then retire the sheet. Rule of thumb:
+   bring it back = Item, use it up = Supply.
+   - Before import: Reuben finishes the Security Room; one row there has a quantity and no name; "Screens?" needs a name;
+     is "Security Room" the existing "Security Office" location?
+   - Make Reuben a manager (currently role `user`, who cannot add items or supplies). Not done yet.
 
 ## Keystone migration (unblocks most else)
 Plan: `docs/WORK-UNIFICATION-AND-PRICING-PLAN-2026-06-06.md`. Decision (#7): **TWO collections** — `workItems` (tasks+maintenance merged) + jobs stays its own collection. **Jobs merge (old Phase 3) is now DEFERRED INDEFINITELY (owner 2026-06-23);** the remaining Work step is the Tasks+Maintenance **UI** merge (rescoped Phase 4).
