@@ -4,8 +4,8 @@ Status: **plan, reviewed by Codex and Gemini 2026-12-31, not built.** Owner: Cla
 "Pre-import review, 2026-12-31".
 
 **Owner decided 2026-12-31:** all of it is fixed before the import, partial borrowing included. Sheet rooms become:
-Security Room → **Security Office** (exists), FACP → **FACP** (new), Office RR → **Office Resource Room** (new, not the
-existing "Office Storage Room"). Room 118 → **Room 118** (new).
+Security Room → **Security Office** (exists), FACP → **FACP** (new), Office RR → **Office Resource Room**, which is
+the existing "Office Storage Room" under its new name (no FXCC item uses the old name as of 2026-12-31). Room 118 → **Room 118** (new).
 
 **Live data, measured 2026-12-31, all 12 churches:** 13 items (all Available), 43 supplies (all with a number for count and
 minimum), 0 reservations, 0 bundles. Nothing needs converting.
@@ -121,7 +121,7 @@ Codex and Gemini on the diff, push, then a check that it is live.
 ### Batch E — the import (production data: needs the owner's go-ahead)
 1. **Preview first.** A script reads the sheet and produces a page for John and Reuben: every row, Item or Supply, room, spot, count,
    spelling changes, and the open questions. Rule: bring it back = Item, use it up = Supply. Nothing is written.
-2. Rooms map as above. "Cabinet top"/"Cabinet Top" and "Wooden Shelf one"/"One" are merged. "Cleaning & Janatorial" is merged into the
+2. Rooms map as above; rename "Office Storage Room" to "Office Resource Room" in Settings first, do not add a second room. "Cabinet top"/"Cabinet Top" and "Wooden Shelf one"/"One" are merged. "Cleaning & Janatorial" is merged into the
    correct spelling. Categories become tags; existing tags are reused when they match (`plumbing`, `electrical`, `office-supplies`).
    Reuben's Details go to notes.
 3. Blank count: Supply = not counted, with no alert. Item = the preview asks for a number. Imported supplies get no minimum, because the sheet has none.

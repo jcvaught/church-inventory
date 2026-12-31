@@ -231,7 +231,8 @@ category, 19 room + spot pairs once capitalisation is fixed to 17). The nameless
 
 **Owner decided 2026-12-31:** everything above, partial borrowing included, is fixed BEFORE the import. Plan (reviewed by Codex and Gemini,
 not built): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`, batches A to E. Also found: a reservation that fails to save still
-says "Reservation booked!". Rooms: Security Room = Security Office; FACP stays FACP; Office RR = Office Resource Room.
+says "Reservation booked!". Rooms: Security Room = Security Office; FACP stays FACP; Office RR = Office Resource Room = the existing
+"Office Storage Room", to be renamed.
 
 **Sheet questions for Reuben/owner:** "Screens?", "DAV 107",
 "Option-Lamp"; "Extension Cords" vs "Extenstion Cords" (different rooms); "Assorted Hardware Box" vs "Boxes"; "1 Corinthians 13:18"
