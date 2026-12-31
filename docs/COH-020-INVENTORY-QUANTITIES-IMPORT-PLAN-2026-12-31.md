@@ -130,7 +130,8 @@ Codex and Gemini on the diff, push, then a check that it is live.
 2. Rooms map as above; "Office Storage Room" was renamed "Office Resource Room" in Settings on 2026-12-31 (no records used it), so do not add a second room. "Cabinet top"/"Cabinet Top" and "Wooden Shelf one"/"One" are merged. "Cleaning & Janatorial" is merged into the
    correct spelling. Categories become tags; existing tags are reused when they match (`plumbing`, `electrical`, `office-supplies`).
    Reuben's Details go to notes.
-3. Blank count: Supply = not counted, with no alert. Item = the preview asks for a number. Imported supplies get no minimum, because the sheet has none.
+3. Blank count: Supply = not counted, with no alert. Item = the preview asks for a number (Claude suggested
+   2026-12-31 filling in 1 and listing those rows to check; John has not decided). Imported supplies get no minimum, because the sheet has none.
 4. Fixed document id per row, taken from the approved preview file, and create-only writes (Admin SDK `create`): running it twice adds nothing,
    and an id already holding something else stops the run.
    Each record gets `importId`. One activity row for the whole import, so the last-100 log is not flooded.
