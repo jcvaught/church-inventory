@@ -60,6 +60,7 @@ test('collectLowStock requires a min threshold (a supply with no min is never lo
       { _docId: 's1', description: 'Cups', quantity: 2, minQuantity: 5 },   // low
       { _docId: 's2', description: 'Plates', quantity: 9, minQuantity: 5 },  // ok
       { _docId: 's3', description: 'Napkins', quantity: 0, minQuantity: null }, // no threshold → NOT low
+      { _docId: 's4', description: 'Tape', quantity: null, minQuantity: 5 },    // not counted → NOT low
     ],
   }), { kinds: ['low_stock'] });
   assert.equal(out.length, 1);
@@ -231,7 +232,7 @@ test('PARITY — client and server computeAttention agree across a fixture batte
         warrantyExpiry: dates[(t * 3 + i) % dates.length], description: `Item${i}`,
       })),
       supplies: Array.from({ length: n }, (_, i) => ({
-        _docId: `s${i}`, quantity: (t + i) % 9, minQuantity: mins[(t + i) % mins.length], description: `Sup${i}`,
+        _docId: `s${i}`, quantity: (t + i) % 10 === 9 ? null : (t + i) % 10, minQuantity: mins[(t + i) % mins.length], description: `Sup${i}`,
       })),
       reservations: Array.from({ length: n }, (_, i) => ({
         _docId: `r${i}`, status: resStatuses[(t + i) % resStatuses.length], itemDesc: `Res${i}`, eventDate: dates[(t + i) % dates.length],

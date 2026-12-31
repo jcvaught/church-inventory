@@ -27,6 +27,7 @@
 
 import { EXPIRY_CRITICAL_DAYS, EXPIRY_WARNING_DAYS } from './people.js';
 import thresholds from './attention-thresholds.json' with { type: 'json' };
+import { isLowStock } from './supplyStock.js';
 
 export const ATTENTION_KINDS = [
   'item_overdue',           // checked-out inventory item past its expected return
@@ -77,17 +78,16 @@ export function collectItemOverdue(ctx) {
     }));
 }
 
-/** Low-stock supplies (always-on base hub). A supply with no min threshold is
- *  not "low stock" — the canonical predicate requires minQuantity != null
- *  (normalizes a micro-edge in the old Dashboard `quantity <= minQuantity`). */
+/** Low-stock supplies (always-on base hub). Never one that is not counted or has
+ *  no alert level (isLowStock, src/lib/supplyStock.js). */
 export function collectLowStock(ctx) {
   const { supplies } = ctx;
   return supplies
-    .filter(s => s.minQuantity != null && Number(s.quantity) <= Number(s.minQuantity))
+    .filter(isLowStock)
     .map(s => item('low_stock', 'warning', {
       id: `low_stock:${idOf(s)}`,
       title: s.description || 'Supply',
-      count: Number(s.quantity),
+      count: s.quantity,
       subjectRef: idOf(s),
       link: '#supplies',
     }));

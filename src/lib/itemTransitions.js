@@ -69,13 +69,6 @@ export function transitionItem(item, action, data = {}) {
   }
 }
 
-/** A minimum-stock entry: 0 is a real choice; only blank/invalid falls back to 5. */
-export function parseMinQuantity(value) {
-  if (value == null || String(value).trim() === '') return 5;
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? n : 5;
-}
-
 /** Does an activityLog row belong to this record? Rows written since COH-018 carry
  *  the document id; older ones only the display id, which may have belonged to an
  *  earlier, deleted record: those from before this record was created are not its own.

@@ -8,7 +8,7 @@ const { getAuth } = require('firebase-admin/auth');
 const { getMessaging } = require('firebase-admin/messaging');
 const { shiftsToOccurrences, reservationsToOccurrences, maintenanceToOccurrences, buildCalendar } = require('./lib/occurrences');
 const { calculateNextDue } = require('./lib/recurrence');
-const { buildDigestSignals, digestVisibleTasks, isDigestCacheUsable, DIGEST_POLICY_VERSION } = require('./lib/attention');
+const { buildDigestSignals, isCounted, digestVisibleTasks, isDigestCacheUsable, DIGEST_POLICY_VERSION } = require('./lib/attention');
 const { aiSummaryAllowed } = require('./lib/aiConsent');
 const { syncShepherdPeople, setPcoElderAssignment, buildElderDigest } = require('./lib/shepherd');
 const { resolveRoster, buildNormalizer, validateRoster, accessEmails } = require('./lib/roster');
@@ -2521,7 +2521,8 @@ exports.sendWeeklyInsightsDigest = onSchedule({ schedule: '0 * * * *', timeZone:
       .map(s => {
         const used90 = usage[s.supplyId] || 0;
         const dailyRate = used90 / 90;
-        const daysLeft = dailyRate > 0 ? Math.floor(s.quantity / dailyRate) : null;
+        // A supply that is not counted has no days left to report.
+        const daysLeft = isCounted(s) && dailyRate > 0 ? Math.floor(s.quantity / dailyRate) : null;
         return { description: s.description, quantity: s.quantity, unit: s.unit || '', daysLeft };
       })
       .filter(s => s.daysLeft != null && s.daysLeft <= 14)

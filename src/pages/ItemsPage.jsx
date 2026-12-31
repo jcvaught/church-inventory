@@ -18,7 +18,7 @@ import { exportItemsCSV } from '../utils/csv.js';
 import { localDateStr } from '../utils/date.js';
 import { canManageItem } from '../utils/roleHelpers.js';
 import { ITEM_STATUS } from '../utils/constants.js';
-import { parseMinQuantity } from '../lib/itemTransitions.js';
+import { parseCount } from '../lib/supplyStock.js';
 import { matchesSearch, liveFilter, locationForSpace, generateId, canonicalSpot, placeText, changedPlace } from '../lib/inventoryView.js';
 import { SpotField } from '../components/SpotField.jsx';
 import { useRecordHistory } from '../hooks/useRecordHistory.js';
@@ -514,12 +514,13 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     const id = moveSupplyForm.supplyId.trim();
     if (id.length < 3) { flashError("Supply ID must be at least 3 characters."); return; }
     if (supplies.some(s => s.supplyId === id)) { flashError("A supply with that ID already exists."); return; }
-    if (Number(moveSupplyForm.quantity) < 0) { flashError("Quantity cannot be negative."); return; }
+    const quantity = parseCount(moveSupplyForm.quantity), minQuantity = parseCount(moveSupplyForm.minQuantity);
+    if (quantity === undefined || minQuantity === undefined) { flashError("Quantities cannot be negative."); return; }
     setSaving(true);
     const ok = await moveItemToSupply(showMoveToSupply._docId, {
       supplyId: id,
-      quantity: Number(moveSupplyForm.quantity) || 0,
-      minQuantity: parseMinQuantity(moveSupplyForm.minQuantity),
+      quantity,
+      minQuantity,
       unit: moveSupplyForm.unit || "each",
     }, userId);
     setSaving(false);
@@ -976,8 +977,8 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             <input style={inp} value={moveSupplyForm.supplyId} onChange={e=>setMoveSupplyForm({...moveSupplyForm, supplyId:e.target.value})} placeholder="e.g. BATT-AA (min 3 chars)" autoFocus/>
           </FF>
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:12 }}>
-            <FF label="Starting Qty"><input style={inp} type="number" min="0" value={moveSupplyForm.quantity} onChange={e=>setMoveSupplyForm({...moveSupplyForm, quantity:e.target.value})}/></FF>
-            <FF label="Min Qty (alert)"><input style={inp} type="number" min="0" value={moveSupplyForm.minQuantity} onChange={e=>setMoveSupplyForm({...moveSupplyForm, minQuantity:e.target.value})}/></FF>
+            <FF label="Starting Qty"><input style={inp} type="number" min="0" placeholder="Not counted" value={moveSupplyForm.quantity} onChange={e=>setMoveSupplyForm({...moveSupplyForm, quantity:e.target.value})}/></FF>
+            <FF label="Min Qty (alert)"><input style={inp} type="number" min="0" placeholder="No alert" value={moveSupplyForm.minQuantity} onChange={e=>setMoveSupplyForm({...moveSupplyForm, minQuantity:e.target.value})}/></FF>
             <FF label="Unit"><select style={inp} value={moveSupplyForm.unit} onChange={e=>setMoveSupplyForm({...moveSupplyForm, unit:e.target.value})}>
               <option value="each">Each</option><option value="pack">Pack</option><option value="box">Box</option><option value="roll">Roll</option><option value="ream">Ream</option><option value="case">Case</option><option value="gallon">Gallon</option><option value="bottle">Bottle</option>
             </select></FF>

@@ -31,8 +31,14 @@ test('a rename touches only records that carry the entry', () => {
   assert.equal(renameOnRecord('locations', { location: 'a' }, 'A', 'B'), null);
   assert.deepEqual(renameOnRecord('tags', { tags: ['x', 'A', 'B'] }, 'A', 'B'), { tags: ['x', 'B'] });
   assert.equal(renameOnRecord('tags', {}, 'A', 'B'), null);
-  assert.equal(renameOnRecord('ministries', { ministry: 'A' }, 'A', 'B'), null);
   assert.equal(renameOnRecord('locations', { location: 'A' }, 'A', 'A'), null);
+});
+test('a ministry rename follows single names, people lists and managers', () => {
+  const go = (record) => renameOnRecord('ministries', record, 'A', 'B');
+  assert.deepEqual(go({ ministry: 'A', location: 'A', tags: ['A'] }), { ministry: 'B' });
+  assert.deepEqual(go({ ministries: ['A', 'B', 'C'] }), { ministries: ['B', 'C'] });
+  assert.deepEqual(go({ managedMinistries: ['C', 'A'] }), { managedMinistries: ['C', 'B'] });
+  for (const r of [{}, { ministry: 'a' }, { ministry: null, ministries: null }, { managedMinistries: [] }]) assert.equal(go(r), null);
 });
 test('an entry in use is refused with the count', () => {
   assert.equal(inUseReason('A', [], []), null);

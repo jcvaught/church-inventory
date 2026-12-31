@@ -73,8 +73,8 @@ export function generateId(description, records) {
   return prefix + '-' + String(max + 1).padStart(3, '0');
 }
 
-const PLACE_KEYS = ['location', 'spot', 'roomDocId', 'roomName', 'tags'];
-/** An Edit form's updates without the place and tags the user left alone. Sending the
+const PLACE_KEYS = ['location', 'spot', 'roomDocId', 'roomName', 'tags', 'ministry'];
+/** An Edit form's updates without the place, ministry and tags the user left alone. Sending the
  *  opened values back would undo a rename or move made while the form was open. */
 export function changedPlace(updates, opened) {
   const same = (k) => JSON.stringify(updates[k] ?? '') === JSON.stringify(opened[k] ?? (k === 'tags' ? [] : ''));

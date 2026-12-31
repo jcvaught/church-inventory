@@ -6,6 +6,22 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-31 — Supplies without a count; ministry renames carry their records (COH-020 Batch B)
+
+`quantity: null` = not counted, `minQuantity: null` = no alert. The rules live in `src/lib/supplyStock.js` (`isLowStock`, `stockLevel`, `changeStock`),
+copied in `functions/lib/attention.js` and pinned by `supply-stock.test.mjs`. An uncounted supply is never OUT or LOW, offers **Set count**
+instead of Use and Restock, and shows "—" for days left. Any member can set a first count; a second person's is refused, checked in the
+transaction. A real 0 is OUT even without an alert level; blank no longer becomes 5. Edit Supply writes the count and the alert only when
+changed. Dashboard lists 10 low supplies and links to all of them. `sendWeeklyInsightsDigest` also read a missing count as 0 (the plan had
+missed it) and is fixed. **Ministry renames** move items, supplies, reservations, People Access people and records, time entries, task
+templates and `users.managedMinistries`; tasks (private ones are unreadable, archived ones frozen), saved task views and past activity keep
+the old name, and Settings says so. Only an admin can rename a ministry a manager is assigned to: approval matches a reservation's ministry
+to the manager's, and only admins may edit other profiles. Removing one used by items or supplies, or assigned to a manager, is refused. Reservations reads the live
+profile, so a manager keeps Approve after a rename. Checked in the emulator as admin, manager and member at laptop and phone width,
+including a rename cut off part way and run again. Known: a record saved under the old name
+in the moment a rename finishes keeps it (any list); add the old name back and rename it again. Two people renaming one entry
+to different names at once can split its records between them; combine the two names. No rules, index or data change.
+
 ## 2026-12-31 — Inventory hub: finding things, and the small bugs (COH-020 Batch A)
 
 Web only. Items and supplies have a `spot` inside their location, on forms, lists, detail, print, label, CSVs and the location report; the

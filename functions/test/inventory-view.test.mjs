@@ -90,4 +90,5 @@ test('an edit form sends back only the place and tags the user changed', () => {
   assert.deepEqual(changedPlace(form, opened), { description: 'x' });
   assert.deepEqual(changedPlace({ ...form, spot: '', tags: [] }, opened), { spot: '', tags: [], description: 'x' });
   assert.deepEqual(changedPlace({ tags: [], location: 'B' }, {}), { location: 'B' });
+  assert.deepEqual(changedPlace({ ministry: 'Old' }, { ministry: 'Old' }), {});
 });

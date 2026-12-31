@@ -34,6 +34,7 @@ import { GlobalBanner } from './components/GlobalBanner.jsx';
 import { LapsedBanner } from './components/primitives/LapsedBanner.jsx';
 import { Modal } from './components/primitives/Modal.jsx';
 import { PRICE } from './lib/entitlement.js';
+import { isLowStock } from './lib/supplyStock.js';
 import { GlobalSearch } from './components/GlobalSearch.jsx';
 import { NotificationBell } from './components/NotificationBell.jsx';
 import { InstallPrompt } from './components/InstallPrompt.jsx';
@@ -801,7 +802,7 @@ function AppShell({ authHook }) {
     color: tab===k ? B.white : "rgba(255,255,255,0.6)",
   });
 
-  const lowStock = (store.supplies || []).filter(c => c.quantity <= c.minQuantity);
+  const lowStock = (store.supplies || []).filter(isLowStock);
   const pendingRes = (store.reservations || []).filter(r => r.status === RES_STATUS.PENDING);
 
   // Per-user hub visibility: admins see all; others filtered by allowedHubs
@@ -1009,7 +1010,8 @@ function AppShell({ authHook }) {
       <div style={{ maxWidth:(tab === "hubs" && ["work", "tasks", "maintenance"].includes(hubKey)) ? "none" : 1100, margin:"0 auto", padding:isMobile?"16px 14px 96px":"28px 28px 60px" }} onClick={()=>menuOpen&&setMenuOpen(false)}>
         {tab === "dashboard" && (isVolunteerOnly(userProfile)
           ? <VolunteerHome store={store} userProfile={userProfile} onOpenJobs={(view) => { setJobsInitialView(view || null); openHub('jobs'); setTab('hubs'); }} />
-          : <Dashboard store={store} userProfile={userProfile} canSeeJobHub={userCanSeeHub('jobs')} />)}
+          : <Dashboard store={store} userProfile={userProfile} canSeeJobHub={userCanSeeHub('jobs')}
+              onShowLowStock={() => { sessionStorage.setItem('sup_showLow', '1'); navigateToTab('supplies'); }} />)}
         {tab === "eventday" && showEventDay && <EventDayPage store={store} userProfile={userProfile} hasHub={hasHub} />}
         {tab === "settings" && <SettingsPage store={store} userProfile={userProfile} subscription={subscription} user={user} canAdd={canAdd} deleteAccount={deleteAccount} />}
         {tab === "log" && <ActivityLogPage store={store} userProfile={userProfile} />}

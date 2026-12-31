@@ -278,10 +278,11 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
     if (!trimmed || trimmed === from) { setEditingItem(null); return; }
     const existing = findEntry(listItems, trimmed, from);
     if (existing) {
-      if (editList.key === 'ministries') { setListNote(`"${existing}" is already in the list.`); return; }
       if (!await confirm({
         title: `Combine with "${existing}"?`,
-        message: `"${existing}" is already in the list. Every item, supply and space using "${from}" will change to "${existing}", and "${from}" will be removed. This cannot be undone.`,
+        message: `"${existing}" is already in the list. ${editList.key === 'ministries'
+          ? `Every item, supply, reservation and person using "${from}" will change to "${existing}", and managers of "${from}" will become managers of "${existing}".`
+          : `Every item, supply and space using "${from}" will change to "${existing}".`} "${from}" will be removed. This cannot be undone.`,
         confirmLabel: 'Combine',
       })) return;
     }
@@ -1910,7 +1911,9 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
             <input style={{...inp, flex:1}} value={newItem} onChange={e=>setNewItem(e.target.value)} placeholder={`Add new ${editList.title.toLowerCase().slice(0,-1)}...`} onKeyDown={e=>e.key==="Enter"&&addToList()}/>
             <button onClick={addToList} disabled={listBusy||!newItem.trim()} style={{ ...btnP, opacity:(newItem.trim()&&!listBusy)?1:.5 }}>Add</button>
           </div>
-          {(editList.key === 'locations' || editList.key === 'tags') && <p style={{ fontSize:12, color:B.textMid, margin:"-6px 0 12px" }}>Renaming one also updates everything that uses it.</p>}
+          <p style={{ fontSize:12, color:B.textMid, margin:"-6px 0 12px" }}>{editList.key === 'ministries'
+            ? "Renaming one also updates the items, supplies, reservations, people, managers and task templates that use it. Tasks and past activity keep the old name."
+            : "Renaming one also updates everything that uses it."}</p>
           {listNote && <p role="status" style={{ fontSize:13, color:B.teal, fontWeight:600, margin:"0 0 12px" }}>{listNote}</p>}
           <div style={{ display:"flex", flexDirection:"column", gap:6, maxHeight:400, overflowY:"auto" }}>
             {listItems.map(item => (

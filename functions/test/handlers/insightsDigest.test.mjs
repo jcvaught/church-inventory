@@ -87,6 +87,24 @@ test('a Timestamp-only window still produces a digest (the lane the old query ne
   assert.match(sentHtml(calls[0]), /Projector — <strong>1 checkout<\/strong>/);
 });
 
+test('a supply that is not counted is never reported as running low', async () => {
+  const churchId = 'uncounted-church';
+  await seedChurch(churchId);
+  const d = db();
+  for (const [id, quantity] of [['CUP', 2], ['TAPE', null]]) {
+    await d.doc(`churches/${churchId}/supplies/${id}`).set({ supplyId: id, description: `Supply ${id}`, quantity, minQuantity: null });
+    await d.doc(`churches/${churchId}/activityLog/use-${id}`).set({ action: 'use_supply', itemId: id, details: { quantityUsed: 45 }, timestamp: IN_WINDOW_A });
+  }
+  funcs._setClock(() => MONDAY_8AM_UTC);
+
+  await funcs.sendWeeklyInsightsDigest.run();
+
+  const calls = brevoCalls(churchId);
+  assert.equal(calls.length, 1);
+  assert.match(sentHtml(calls[0]), /running low \(1\)[\s\S]*Supply CUP — <strong[^>]*>2 left · ~4 days/);
+  assert.doesNotMatch(calls[0].options.body, /TAPE|null/);
+});
+
 test('the string lane does not leak Timestamp rows from outside the window', async () => {
   // The string lane has NO upper bound (a mixed-type `< Timestamp(0)` bound
   // matched nothing in production — 0 rows on FXCC 2026-09-18). What keeps

@@ -20,12 +20,21 @@ export function withTarget(list, from, target) {
   return list.includes(target) ? list : list.flatMap(e => (e === from ? [from, target] : [e]));
 }
 
-/** What a rename changes on one item or supply, or null when it is not affected. */
+/** What a rename changes on one record, or null when it is not affected. Ministries are
+ *  stored as one name (`ministry`) or a list (people: `ministries`, managers: `managedMinistries`). */
 export function renameOnRecord(key, record, from, to) {
   if (from === to) return null;
   if (key === 'locations') return record.location === from ? { location: to } : null;
-  if (key === 'tags') return (record.tags || []).includes(from) ? { tags: [...new Set(record.tags.map(t => (t === from ? to : t)))] } : null;
+  if (key === 'tags') return swapIn(record, 'tags', from, to);
+  if (key === 'ministries') {
+    const updates = { ...(record.ministry === from && { ministry: to }), ...swapIn(record, 'ministries', from, to), ...swapIn(record, 'managedMinistries', from, to) };
+    return Object.keys(updates).length ? updates : null;
+  }
   return null;
+}
+function swapIn(record, field, from, to) {
+  const list = record[field];
+  return Array.isArray(list) && list.includes(from) ? { [field]: [...new Set(list.map(v => (v === from ? to : v)))] } : null;
 }
 
 /** Why an entry cannot be removed yet, or null when nothing uses it. */

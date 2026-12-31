@@ -20,6 +20,7 @@ import { describeError } from './lib/saveError.js';
 import { transitionItem, isRowForRecord, mergeHistory } from './lib/itemTransitions.js';
 import { sortByName } from './lib/inventoryView.js';
 import { useSettingsLists } from './hooks/useSettingsLists.js';
+import { changeStock } from './lib/supplyStock.js';
 
 // ── Work model (unified Tasks + Maintenance) ─────────────────────────────────
 // Tasks and maintenance tickets live in one `workItems` collection (a single
@@ -725,58 +726,63 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
+  // Decided from the current record in a transaction (lib/supplyStock.js), so two
+  // people changing the same supply cannot overwrite each other.
+  // Returns { current, updates }, or null when refused (the reason has been shown).
+  const runStockChange = useCallback(async (docId, action, data) => {
+    const ref = doc(db, 'churches', churchId, 'supplies', docId);
+    const result = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const current = snap.exists() ? snap.data() : null;
+      const { updates, error: reason } = changeStock(current, action, data);
+      if (reason) return { reason };
+      tx.update(ref, updates);
+      return { current, updates };
+    });
+    if (result.reason) { setError(result.reason); return null; }
+    return result;
+  }, [churchId]);
+
   const useSupply = useCallback(async (docId, data, userId, _userName) => {
     try {
-      const ref = doc(db, 'churches', churchId, 'supplies', docId);
-      let current, newQty, short;
-      await runTransaction(db, async (tx) => {
-        current = undefined; // this callback can re-run; drop the earlier attempt's read
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return;
-        current = snap.data();
-        // Someone may have used stock since this page loaded: never log more than was there.
-        short = Number(data.qty) > (current.quantity || 0);
-        if (short) return;
-        newQty = (current.quantity || 0) - Number(data.qty);
-        tx.update(ref, { quantity: newQty });
-      });
-      if (!current) { setError('That supply no longer exists.'); return false; }
-      if (short) { setError(`Only ${current.quantity || 0} left, so nothing was logged.`); return false; }
-      await logActivity('use_supply', current.supplyId, userId, {
+      const done = await runStockChange(docId, 'use', { qty: data.qty });
+      if (!done) return false;
+      await logActivity('use_supply', done.current.supplyId, userId, {
         quantityUsed: Number(data.qty),
         purpose: data.purpose,
-        remaining: newQty
+        remaining: done.updates.quantity
       }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runStockChange]);
 
   const restockSupply = useCallback(async (docId, data, userId, _userName) => {
     try {
-      const ref = doc(db, 'churches', churchId, 'supplies', docId);
-      let current, newQty;
-      await runTransaction(db, async (tx) => {
-        current = undefined; // this callback can re-run; drop the earlier attempt's read
-        const snap = await tx.get(ref);
-        if (!snap.exists()) return;
-        current = snap.data();
-        newQty = (current.quantity || 0) + Number(data.qty);
-        tx.update(ref, { quantity: newQty, lastRestocked: new Date().toISOString() });
-      });
-      if (!current) { setError('That supply no longer exists.'); return false; }
-      await logActivity('restock', current.supplyId, userId, {
+      const done = await runStockChange(docId, 'restock', { qty: data.qty, now: new Date().toISOString() });
+      if (!done) return false;
+      await logActivity('restock', done.current.supplyId, userId, {
         quantityAdded: Number(data.qty),
         source: data.source,
-        newTotal: newQty
+        newTotal: done.updates.quantity
       }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runStockChange]);
+
+  // First count of a supply that is not counted. `data` = { quantity, minQuantity }.
+  const setSupplyCount = useCallback(async (docId, data, userId) => {
+    try {
+      const done = await runStockChange(docId, 'set_count', data);
+      if (!done) return false;
+      await logActivity('set_count', done.current.supplyId, userId, { newTotal: done.updates.quantity }, docId);
+      return true;
+    } catch (err) { handleErr(err); return false; }
+  }, [churchId, runStockChange]);
 
   const updateSupply = useCallback(async (docId, updates, userId, _userName) => {
     try {
       await updateDoc(doc(db, 'churches', churchId, 'supplies', docId), updates);
-      // `quantity` is present only when an admin corrected the count.
+      // `quantity` is present only when an admin corrected the count (null = not counted).
       await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description, newTotal: updates.quantity }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
@@ -874,7 +880,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   }, [churchId, userProfile?.name]);
 
   const { addListEntry, removeListEntry, renameListEntry, copySpaceName } =
-    useSettingsLists({ churchId, userId: userProfile?.uid, logActivity, handleErr, setError });
+    useSettingsLists({ churchId, userId: userProfile?.uid, isAdmin: userProfile?.role === 'admin', logActivity, handleErr, setError });
 
   // ── Reservations ──
   // Returns whether it was saved, like the item writes: callers must not say "booked"
@@ -1930,7 +1936,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     loadOlderActivityLog, loadActivityLogSince, loadRecordHistory,
     updateSettings, updateConfig, updateChurchCode, addListEntry, removeListEntry, renameListEntry,
     addItem, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem,
-    addSupply, updateSupply, useSupply, restockSupply, deleteSupply,
+    addSupply, updateSupply, useSupply, restockSupply, setSupplyCount, deleteSupply,
     moveItemToSupply, moveSupplyToItem,
     logActivity,
     addReservation, updateReservation,

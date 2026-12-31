@@ -6,6 +6,12 @@ export const WHATS_NEW = [
   {
     date: '2026-12-31',
     tag: 'Improved',
+    title: 'Supplies: no count needed, and low-stock alerts are optional',
+    body: "You can add a supply before anyone has counted it. It shows \"Not counted\" instead of a false \"out of stock\", and anyone can click Set count when they've counted it. Leave the minimum blank if you don't want a low-stock alert. The Dashboard shows the first 10 low supplies with a link to the rest. Renaming a ministry in Settings now updates the items, supplies, reservations and people that use it, and one that's still in use can't be removed by accident.",
+  },
+  {
+    date: '2026-12-31',
+    tag: 'Improved',
     title: 'Inventory: say exactly where things are, and rename a location once',
     body: "Items and supplies now have a Spot, like \"Metal Cabinet Two\", with suggestions from spots you already use. Search also looks in spots and notes, lists are in A–Z order, items can be filtered by tag, and supplies have notes. Renaming a location or tag in Settings now updates everything that uses it, and one that's still in use can't be removed by accident. If a reservation can't be saved, you'll be told and your form stays open.",
   },

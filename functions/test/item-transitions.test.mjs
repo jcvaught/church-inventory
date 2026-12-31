@@ -2,7 +2,7 @@
 // Run: npm run test:unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { transitionItem, parseMinQuantity, isRowForRecord, mergeHistory } from '../../src/lib/itemTransitions.js';
+import { transitionItem, isRowForRecord, mergeHistory } from '../../src/lib/itemTransitions.js';
 
 const out = { itemId: 'MIC-1', status: 'Checked Out', assignedTo: 'Alice', checkOutDate: '2026-12-01', expectedReturn: '2026-12-09', checkOutPurpose: 'Retreat' };
 
@@ -50,9 +50,6 @@ test('a checked-out item cannot be moved; a missing item is reported', () => {
   for (const status of ['Under Repair', 'Disposed']) assert.ok(transitionItem({ status }, 'move').error, status);
   assert.ok(transitionItem({ status: 'Available' }, 'move').updates);
   assert.ok(transitionItem(null, 'return', {}).error);
-});
-test('minimum stock keeps 0 and falls back to 5 only when blank or invalid', () => {
-  assert.deepEqual(['0', 0, '7', '', null, undefined, 'x', '-1'].map(parseMinQuantity), [0, 0, 7, 5, 5, 5, 5, 5]);
 });
 test('history follows the document; a reused display id does not leak in', () => {
   assert.equal(isRowForRecord({ recordDocId: 'a', itemId: 'OLD' }, 'a', 'NEW'), true);

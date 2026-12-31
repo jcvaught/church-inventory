@@ -168,7 +168,9 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
   const userName = userProfile?.name ?? '';
   const isAdmin = userProfile?.role === "admin";
   const isManager = userProfile?.role === "manager";
-  const managedMinistries = userProfile?.managedMinistries || [];
+  // The live profile: the signed-in copy is read once, so a renamed ministry would
+  // otherwise hide Approve from its manager until they reload.
+  const managedMinistries = (users || []).find(u => u.id === userId)?.managedMinistries || userProfile?.managedMinistries || [];
   const ministries = settings?.ministries || [];
   const isMobile = useContext(MobileCtx);
 

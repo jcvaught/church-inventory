@@ -399,11 +399,12 @@ export function HelpPage({ onBack }) {
                 'Supply ID — auto-generated, editable if you want something different',
                 'Location, ministry, and an optional spot (e.g. "Metal Cabinet Two")',
                 'Notes — free-form text',
-                'Current quantity + unit (e.g. "48 rolls")',
-                'Low-stock threshold — highlighted when quantity falls at or below this number',
+                'Current quantity + unit (e.g. "48 rolls"). Leave the quantity blank if nobody has counted it yet',
+                'Low-stock threshold — highlighted when quantity falls at or below this number. Leave it blank for no alert',
                 'Tags — for filtering; type a new tag name and click + Add to create one on the spot',
               ]} />
               <P>Click <strong>Use</strong> to reduce quantity and <strong>Restock</strong> to increase it. Every change is logged: click <strong>History</strong> to see each one and the stock left after it. <strong>Use</strong> is turned off when there is none in stock.</P>
+              <P>A supply without a quantity shows <strong>Not counted</strong> and is never reported as low or out. Click <strong>Set count</strong> to enter the first count, with a low-stock alert if you want one. Anyone can set a first count; after that, <strong>Use</strong> and <strong>Restock</strong> appear.</P>
               <Tip>Not sure what something is? Use <strong>✨ Identify Item</strong> in the Add Supply modal to have AI pre-fill the description from a photo — the Supply ID auto-fills from the AI result too.</Tip>
             </Accordion>
 
@@ -419,11 +420,11 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="Editing a supply">
               <P>Click <strong>Edit</strong> on any supply card (admins and managers) to update its description, location, spot, ministry, minimum quantity, unit, tags, and notes.</P>
-              <P><RoleTag role="admin" /> Admins also see a <strong>Current Quantity</strong> field in the edit modal to correct a counting mistake without creating a misleading use or restock entry.</P>
+              <P><RoleTag role="admin" /> Admins also see a <strong>Current Quantity</strong> field in the edit modal to correct a counting mistake without creating a misleading use or restock entry. Clearing it changes the supply back to <strong>Not counted</strong>.</P>
             </Accordion>
 
             <Accordion title="Low-stock alerts">
-              <P>Supplies at or below their threshold are shown with a red badge. The Dashboard also surfaces a low-stock count for quick visibility.</P>
+              <P>Supplies at or below their threshold are marked <strong>LOW</strong>, and any supply with none left is marked <strong>OUT</strong>. The Dashboard lists the first 10 low supplies, with a link to see them all.</P>
               <Tip>Use the tag filter pills in the search bar to quickly view all supplies of a certain type (e.g. "Cleaning", "Office").</Tip>
             </Accordion>
 
@@ -612,14 +613,14 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Supply Burn Rate">
-              <P>Charts supply usage over time so you can forecast when you'll need to restock.</P>
+              <P>Charts supply usage over time so you can forecast when you'll need to restock. A supply that is not counted shows — for days left.</P>
             </Accordion>
 
             <Accordion title="Location Report">
               <P>Select a location to see every active item and supply stored there in one combined view. Shows item status (color-coded) and supply stock levels alongside ministry assignment.</P>
               <UL items={[
                 'Items table — ID, description, status, ministry',
-                'Supplies table — ID, description, quantity (red if below minimum), ministry',
+                'Supplies table — ID, description, quantity (red if low or out), ministry',
                 'Export CSV — downloads a combined file with both items and supplies for that location',
               ]} />
               <Tip>Use this before an event to do a quick walk-through of a room and confirm everything is present.</Tip>
@@ -1038,7 +1039,8 @@ export function HelpPage({ onBack }) {
             <Accordion title="Locations, Ministries, and Tags" defaultOpen>
               <P>Manage these dropdown lists in Settings. Admins and managers can add, rename, and remove entries. Changes take effect immediately across the app.</P>
               <P>Renaming a <strong>location</strong> or <strong>tag</strong> also updates every item, supply, and space that uses it. Rename it to an entry that already exists and the two are combined, after a confirmation. If a rename is interrupted, both names stay in the list: run the same rename again to finish it.</P>
-              <P>A location or tag that is still in use can't be removed. You'll see how many items and supplies use it. Renaming a ministry changes the list only.</P>
+              <P>A location or tag that is still in use can't be removed. You'll see how many items and supplies use it. Ministries work the same way.</P>
+              <P>Renaming a <strong>ministry</strong> updates its items, supplies, reservations, people access records, contractor hours, task templates, and the managers assigned to it. Existing tasks, saved task views, and past activity keep the old name. If a manager is assigned to the ministry, only an admin can rename it, and it can't be removed until the manager is unassigned.</P>
             </Accordion>
 
             <Accordion title="Spaces (rooms you can reserve)">

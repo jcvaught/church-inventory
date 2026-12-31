@@ -12,7 +12,9 @@ import { AttentionPanel } from '../components/AttentionPanel.jsx';
 import { AiPrivacyNotice } from '../components/AiPrivacyNotice.jsx';
 import { aiSummaryAllowed } from '../lib/aiConsent.js';
 
-export function Dashboard({ store, userProfile, canSeeJobHub }) {
+const LOW_STOCK_SHOWN = 10;
+
+export function Dashboard({ store, userProfile, canSeeJobHub, onShowLowStock }) {
   const { items, supplies, activityLog, reservations, jobAnnouncements, settings, updateSettings } = store;
   const summariesOn = aiSummaryAllowed(settings);
   const isMobile = useContext(MobileCtx);
@@ -112,12 +114,17 @@ export function Dashboard({ store, userProfile, canSeeJobHub }) {
       {lowStock.length > 0 && (
         <div style={{ background:"#FFF8E1", border:"1px solid #FFECB3", borderLeft:"4px solid "+B.gold, borderRadius:14, padding:"18px 22px", marginBottom:20 }}>
           <h3 style={{ margin:"0 0 12px", fontSize:15, fontFamily:f1, fontWeight:700, color:"#96750E" }}>Low Stock ({lowStock.length})</h3>
-          {lowStock.map(c => (
+          {lowStock.slice(0, LOW_STOCK_SHOWN).map(c => (
             <div key={c._docId} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"8px 14px", borderRadius:8, background:B.white, marginBottom:6, flexWrap:"wrap", gap:8 }}>
               <span style={{ fontWeight:600, fontSize:14 }}>{c.description}</span>
               <span style={{ color:"#96750E", fontWeight:600, fontSize:13 }}>{c.quantity} left (min: {c.minQuantity})</span>
             </div>
           ))}
+          {lowStock.length > LOW_STOCK_SHOWN && (
+            <button type="button" onClick={onShowLowStock} style={{ background:"none", border:"none", padding:"8px 14px", minHeight:isMobile?44:32, color:"#96750E", cursor:"pointer", fontSize:13, fontWeight:700, fontFamily:f1, textDecoration:"underline" }}>
+              See all {lowStock.length} low-stock supplies
+            </button>
+          )}
         </div>
       )}
 

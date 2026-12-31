@@ -9,6 +9,7 @@ import { escapeHtml } from '../../utils/print.js';
 import { MobileCtx } from '../../hooks/useMobile.js';
 import { localDateStr } from '../../utils/date.js';
 import { csvCell } from '../../utils/csv.js';
+import { isCounted, stockLevel, stockText } from '../../lib/supplyStock.js';
 import { Stat } from '../../components/primitives/Stat.jsx';
 import { DataTableDisclosure } from '../../components/primitives/DataTableDisclosure.jsx';
 import { EmojiIcon } from '../../components/primitives/EmojiIcon.jsx';
@@ -401,7 +402,7 @@ function SuppliesSection({ supplies, activityLog, isMobile }) {
       .map(s => {
         const used90 = usage[s.supplyId] || 0;
         const dailyRate = used90 / 90;
-        const daysLeft = dailyRate > 0 ? Math.floor(s.quantity / dailyRate) : null;
+        const daysLeft = isCounted(s) && dailyRate > 0 ? Math.floor(s.quantity / dailyRate) : null;
         const reorderDate = daysLeft != null
           // eslint-disable-next-line react-hooks/purity
           ? localDateStr(new Date(Date.now() + daysLeft * 86400000))
@@ -468,7 +469,7 @@ function SuppliesSection({ supplies, activityLog, isMobile }) {
         headers={['Supply', 'In Stock', 'Used (90d)', 'Daily Avg', 'Days Left', 'Est. Reorder']}
         rows={burnData.map(s => [
           s.description,
-          s.quantity + (s.unit ? ' ' + s.unit : ''),
+          stockText(s),
           s.used90 || '—',
           s.dailyRate > 0 ? s.dailyRate + '/day' : '—',
           s.daysLeft != null
@@ -499,7 +500,7 @@ function LocationSection({ items, supplies, settings, isMobile }) {
     const rows = [
       ['Type', 'ID', 'Description', 'Spot', 'Status / Qty', 'Ministry', 'Tags'],
       ...locItems.map(i => ['Item', i.itemId, i.description, i.spot || '', i.status, i.ministry || '', (i.tags || []).join('; ')]),
-      ...locSupplies.map(s => ['Supply', s.supplyId, s.description, s.spot || '', s.quantity + (s.unit ? ' ' + s.unit : ''), s.ministry || '', (s.tags || []).join('; ')]),
+      ...locSupplies.map(s => ['Supply', s.supplyId, s.description, s.spot || '', stockText(s), s.ministry || '', (s.tags || []).join('; ')]),
     ];
     const csv = rows.map(r => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -567,7 +568,7 @@ function LocationSection({ items, supplies, settings, isMobile }) {
                     <span key="id" style={{ fontFamily: 'monospace', fontSize: 12 }}>{s.supplyId}</span>,
                     s.description,
                     s.spot || <span key="spot" style={{ color: B.textLight }}>—</span>,
-                    <span key="qty" style={{ color: s.quantity <= s.minQuantity ? B.red : B.teal, fontWeight: 600 }}>{s.quantity} {s.unit || ''}</span>,
+                    <span key="qty" style={{ color: { out: B.red, low: B.red, uncounted: B.textMid }[stockLevel(s)] || B.teal, fontWeight: 600 }}>{stockText(s)}</span>,
                     s.minQuantity ?? '—',
                     s.ministry || <span key="ministry" style={{ color: B.textLight }}>—</span>,
                   ])}

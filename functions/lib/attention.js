@@ -43,13 +43,20 @@ function collectItemOverdue(ctx) {
     }));
 }
 
+// Copies of isCounted / isLowStock in src/lib/supplyStock.js (pinned by
+// functions/test/supply-stock.test.mjs). `quantity: null` = not counted;
+// `minQuantity: null` = no alert. Number(null) is 0, so never coerce these.
+const isNumber = (v) => typeof v === 'number' && Number.isFinite(v);
+const isCounted = (s) => isNumber(s.quantity);
+const isLowStock = (s) => isCounted(s) && isNumber(s.minQuantity) && s.quantity <= s.minQuantity;
+
 function collectLowStock(ctx) {
   const { supplies } = ctx;
   return supplies
-    .filter(s => s.minQuantity != null && Number(s.quantity) <= Number(s.minQuantity))
+    .filter(isLowStock)
     .map(s => mk('low_stock', 'warning', {
       id: `low_stock:${idOf(s)}`, title: s.description || 'Supply',
-      count: Number(s.quantity), subjectRef: idOf(s), link: '#supplies',
+      count: s.quantity, subjectRef: idOf(s), link: '#supplies',
     }));
 }
 
@@ -294,6 +301,7 @@ function isDigestCacheUsable(cached, weekKey) {
 }
 
 module.exports = {
+  isCounted, isLowStock,
   DIGEST_POLICY_VERSION, digestVisibleTasks, isDigestCacheUsable,
   THRESHOLDS, EXPIRY_CRITICAL_DAYS, EXPIRY_WARNING_DAYS,
   ATTENTION_KINDS, ATTENTION_SEVERITIES, ymdAddDays,
