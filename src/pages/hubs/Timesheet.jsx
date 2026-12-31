@@ -3,6 +3,7 @@ import { B, f1, f2, inp, btnP, btnS } from '../../components/brand/tokens.js';
 import { Modal } from '../../components/primitives/Modal.jsx';
 import { FF } from '../../components/primitives/FF.jsx';
 import { localDateStr } from '../../utils/date.js';
+import { csvCell } from '../../utils/csv.js';
 
 // Contractor / labor timesheet — Phase 1 of the Work-unification plan
 // (docs/WORK-UNIFICATION-AND-PRICING-PLAN-2026-06-06.md §3). Lives inside the
@@ -199,7 +200,7 @@ export function Timesheet({ store, userProfile, canEdit }) {
     for (const g of groups) for (const e of g.entries) {
       rows.push([g.name, e.date, e.hours, e.rate ?? '', e.cost ?? '', e.status || 'logged', (e.description || '').replace(/\n/g, ' ')]);
     }
-    const csv = rows.map(row => row.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const csv = rows.map(row => row.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');

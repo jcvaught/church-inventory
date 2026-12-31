@@ -4,6 +4,12 @@
 // tag: 'New' | 'Improved' | 'Fixed'. Keep it about what the user gets, not how.
 export const WHATS_NEW = [
   {
+    date: '2026-12-31',
+    tag: 'Improved',
+    title: 'Inventory: say exactly where things are, and rename a location once',
+    body: "Items and supplies now have a Spot, like \"Metal Cabinet Two\", with suggestions from spots you already use. Search also looks in spots and notes, lists are in A–Z order, items can be filtered by tag, and supplies have notes. Renaming a location or tag in Settings now updates everything that uses it, and one that's still in use can't be removed by accident. If a reservation can't be saved, you'll be told and your form stays open.",
+  },
+  {
     date: '2026-12-24',
     tag: 'Improved',
     title: 'Inventory: restore retired items, better search, easier supply cards',

@@ -3,6 +3,7 @@
 // it out of the main bundle.
 
 import { formatTimeRange } from './time.js';
+import { placeText } from '../lib/inventoryView.js';
 
 export function escapeHtml(str) {
   if (str == null) return '';
@@ -23,7 +24,7 @@ export async function printLabel(item, churchName) {
   const org = escapeHtml(churchName) || 'ChurchOpsHub';
   const desc = escapeHtml(item.description);
   const id = escapeHtml(item.itemId);
-  const loc = escapeHtml(item.location);
+  const loc = escapeHtml(placeText(item));
   const min = escapeHtml(item.ministry);
   const cond = escapeHtml(item.condition);
   win.document.write(`<!DOCTYPE html><html><head><title>${id}</title><style>
@@ -111,15 +112,17 @@ export function printInventory(items, churchName, groupBy = "location") {
     <div class="group">
       <div class="group-header">${escapeHtml(group)}</div>
       <table>
-        <thead><tr><th>ID</th><th>Description</th><th>Status</th><th>Condition</th><th>${groupBy === "location" ? "Ministry" : "Location"}</th><th>Assigned To</th></tr></thead>
+        <thead><tr><th>ID</th><th>Description</th><th>Status</th><th>Condition</th><th>${groupBy === "location" ? "Spot" : "Place"}</th><th>Ministry</th><th>Assigned To</th><th>Notes</th></tr></thead>
         <tbody>${groups[group].map(i => `
           <tr>
             <td class="mono">${escapeHtml(i.itemId)}</td>
             <td>${escapeHtml(i.description)}</td>
             <td style="color:${statusColors[i.status]||"#333"};font-weight:600">${escapeHtml(i.status)}</td>
             <td>${escapeHtml(i.condition)}</td>
-            <td>${groupBy === "location" ? escapeHtml(i.ministry) : escapeHtml(i.location)}</td>
+            <td>${escapeHtml(groupBy === "location" ? i.spot : placeText(i))}</td>
+            <td>${escapeHtml(i.ministry)}</td>
             <td>${escapeHtml(i.assignedTo)}</td>
+            <td>${escapeHtml(i.notes)}</td>
           </tr>`).join("")}
         </tbody>
       </table>

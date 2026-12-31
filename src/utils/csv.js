@@ -1,16 +1,22 @@
 import { localDateStr } from './date.js';
 
+/** One CSV cell. Text starting with = + - @ (or a tab/return) is a formula to a
+ *  spreadsheet, so it gets a leading apostrophe and stays text. Numbers are left alone. */
+export function csvCell(value) {
+  if (value == null) return '';
+  if (typeof value === 'number') return String(value);
+  let s = Array.isArray(value) ? value.join('; ') : String(value);
+  if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+const csvTable = (cols, records) =>
+  [cols.join(','), ...records.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\n');
+
+export const itemsCSV = (items) => csvTable(['itemId','description','location','spot','roomName','ministry','status','condition','tags','assignedTo','checkOutDate','expectedReturn','notes'], items);
+export const suppliesCSV = (supplies) => csvTable(['supplyId','description','location','spot','roomName','ministry','quantity','minQuantity','unit','tags','notes'], supplies);
+
 export function exportItemsCSV(items) {
-  const cols = ['itemId','description','location','roomName','ministry','status','condition','tags','assignedTo','checkOutDate','expectedReturn','notes'];
-  const header = cols.join(',');
-  const rows = items.map(item => cols.map(c => {
-    const v = item[c];
-    if (Array.isArray(v)) return `"${v.join('; ')}"`;
-    if (v == null || v === '') return '';
-    const s = String(v);
-    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g,'""')}"` : s;
-  }).join(','));
-  const csv = [header, ...rows].join('\n');
+  const csv = itemsCSV(items);
   const a = Object.assign(document.createElement('a'), {
     href: URL.createObjectURL(new Blob([csv], {type:'text/csv'})),
     download: `inventory-${localDateStr(new Date())}.csv`
@@ -20,15 +26,7 @@ export function exportItemsCSV(items) {
 }
 
 export function exportSuppliesCSV(supplies) {
-  const cols = ['supplyId','description','location','roomName','ministry','quantity','minQuantity','unit'];
-  const header = cols.join(',');
-  const rows = supplies.map(s => cols.map(c => {
-    const v = s[c];
-    if (v == null || v === '') return '';
-    const str = String(v);
-    return (str.includes(',') || str.includes('"') || str.includes('\n')) ? `"${str.replace(/"/g,'""')}"` : str;
-  }).join(','));
-  const csv = [header, ...rows].join('\n');
+  const csv = suppliesCSV(supplies);
   const a = Object.assign(document.createElement('a'), {
     href: URL.createObjectURL(new Blob([csv], {type:'text/csv'})),
     download: `supplies-${localDateStr(new Date())}.csv`
@@ -40,14 +38,7 @@ export function exportSuppliesCSV(supplies) {
 export function exportAccessRecordsCSV(records) {
   const cols = ['personName','type','completedDate','expiryDate','ministry','notes',
                  'keyIdentifier','returnedDate','certType','issuingOrganization','requirementName','recordedByName'];
-  const header = cols.join(',');
-  const rows = (records||[]).map(r => cols.map(c => {
-    const v = r[c];
-    if (v == null || v === '') return '';
-    const s = String(v);
-    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g,'""')}"` : s;
-  }).join(','));
-  const csv = [header, ...rows].join('\n');
+  const csv = csvTable(cols, records || []);
   const a = Object.assign(document.createElement('a'), {
     href: URL.createObjectURL(new Blob([csv], {type:'text/csv'})),
     download: `people-access-${localDateStr(new Date())}.csv`
@@ -66,9 +57,7 @@ export function exportTasksCSV(tasks, { filename } = {}) {
     let v = t[c];
     if (c === 'assignees') v = (t.assignees || []).map(a => a.name).join('; ');
     if (c === 'tags') v = (t.tags || []).join('; ');
-    if (v == null || v === '') return '';
-    const s = String(v);
-    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g,'""')}"` : s;
+    return csvCell(v);
   }).join(','));
   const csv = [header, ...rows].join('\n');
   const a = Object.assign(document.createElement('a'), {
@@ -85,17 +74,13 @@ export function exportTasksCSV(tasks, { filename } = {}) {
 // maps an elder key → display name; `label` seeds the filename.
 export function exportShepherdPeopleCSV(people, { elderName, label } = {}) {
   const header = ['Name', 'Email', 'Phone', 'Address', 'Status', 'Membership', 'Assigned Elder(s)'].join(',');
-  const esc = (v) => {
-    const s = String(v ?? '');
-    return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
   const rows = (people || []).map(p => {
     const emails = (p.emails || []).map(e => e.address).filter(Boolean).join('; ');
     const phones = (p.phones || []).map(ph => ph.number).filter(Boolean).join('; ');
     const ad = (p.addresses || [])[0];
     const address = ad ? [ad.street, ad.city, ad.state, ad.zip].filter(Boolean).join(', ') : '';
     const elders = (p.elderKeys || []).map(k => (elderName ? elderName(k) : k)).join('; ');
-    return [p.name, emails, phones, address, p.status, p.membership, elders].map(esc).join(',');
+    return [p.name, emails, phones, address, p.status, p.membership, elders].map(csvCell).join(',');
   });
   const csv = [header, ...rows].join('\n');
   const safe = (label || 'shepherd').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -119,7 +104,7 @@ export function exportReservationsCSV(reservations) {
       r.purpose || '', r.ministry || '', r.status || '',
       r.requestedByName || '', r.approvedByName || '', r.notes || '',
     ];
-    return cells.map(v => { const s = String(v); return (s.includes(',') || s.includes('"') || s.includes('\n')) ? `"${s.replace(/"/g,'""')}"` : s; }).join(',');
+    return cells.map(csvCell).join(',');
   });
   const csv = [header, ...rows].join('\n');
   const a = Object.assign(document.createElement('a'), {

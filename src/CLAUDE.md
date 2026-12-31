@@ -15,6 +15,7 @@ src/
 ├── main.jsx                   ← React entry point; initializes Sentry (@sentry/react v10) with browserTracing + captureConsole({levels:['error']}) — defaults also catch window.onerror, unhandled rejections, and breadcrumbs. **The DSN is gated on `import.meta.env.PROD`** so only DEPLOYED builds transmit — local dev servers (incl. `npm run dev:emulator`) init the SDK but send nothing, so local/sandbox errors can't fire prod alerts (2026-06-10). Routes `?jobs=` URLs to a minimal tree (firebasePublic + PublicJobsPage) BEFORE importing App.jsx — cut anonymous bundle from ~2 MB to ~480 KB raw
 ├── hooks/
 │   ├── useMobile.js           ← MobileCtx + useWindowWidth (breakpoint 768px)
+│   ├── useSettingsLists.js    ← Add/rename/remove Settings list entries in a transaction; renames carry the items and supplies along (COH-020)
 │   ├── useSubscription.js     ← Subscription state hook: hasHub(), canAddUser(), isTrialing()
 │   └── useVersionCheck.js     ← Polls /version.json vs the bundle's `__BUILD_ID__` (vite define); flags a new deploy. Powers UpdateBanner. Polling, not SW — sw.js is byte-stable across deploys so `updatefound` never fires
 ├── components/
@@ -77,7 +78,8 @@ src/
 │   ├── phone.js               ← formatPhone(value) — US phone formatter → (555) 555-5555; progressive (as-you-type) + display. Applied to People Access contacts, Maintenance vendors, public item-request form (input + display). NOT for users.phone (E.164 for Twilio SMS) or shepherdPeople (read-only PCO). One-time normalizer: scripts/backfill-phone-format.cjs
 │   └── constants.js           ← ITEM_STATUS, RES_STATUS, TICKET_STATUS, ACCESS_RECORD_TYPE string enums
 ├── lib/
-│   ├── inventoryView.js       ← Items/Supplies search, remembered-filter fallback, Space→Location fill (pure, tested)
+│   ├── inventoryView.js       ← Items/Supplies search, A–Z sort, spots, automatic IDs, remembered-filter fallback, Space→Location fill (pure, tested)
+│   ├── settingsLists.js       ← Rules for renaming/removing a Settings list entry; `followLocation` for an open audit (pure, tested)
 │   ├── saveError.js           ← `describeError`: the plain sentence `handleErr` shows instead of Firestore's text
 │   ├── resilientListener.js   ← Pure retry/backoff state machine behind every Firestore listener (`RETRYABLE_LISTENER_CODES`, `createResilientListener`); binding = `utils/resilientSnapshot.js`. See the 🔴 listener pitfall below
 │   └── people.js              ← **Foundation F2 — the People model.** Pure, zero-import resolver that unifies `users` (auth) + `accessPeople` (People Access tracked people) into one uniform `Person`, collapsing the canonical `accessPerson.userId` link so a contractor-who's-also-a-user is never double-counted. Exports `PersonRef`/`makeRef`/`refKey`, `getPerson(ref, ctx)`, `listPeople(ctx)`, `isEligibleFor`, `shiftReadiness` (per-shift `ok`/`soon`/`blocked` readiness for a shift's required compliance — used by Event-Day ops), `complianceStatusForTracked`, and the shared expiry windows (`expiryStatus`, `EXPIRY_CRITICAL_DAYS=7`, `EXPIRY_WARNING_DAYS=30`). Operates on already-subscribed arrays (does NOT fetch). **Server twin = `functions/index.js` `isAccessEligible`** (commonjs, can't import this ESM lib); the two are pinned together by the parity suite in `functions/test/people-resolver.test.mjs`. Consume this instead of re-deriving expiry/link/role logic. See `docs/PLATFORM-FOUNDATIONS-2026-06-06.md` §Foundation 2.

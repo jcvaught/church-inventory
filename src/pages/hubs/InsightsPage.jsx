@@ -8,6 +8,7 @@ import { B, f1, f2, inp, btnS } from '../../components/brand/tokens.js';
 import { escapeHtml } from '../../utils/print.js';
 import { MobileCtx } from '../../hooks/useMobile.js';
 import { localDateStr } from '../../utils/date.js';
+import { csvCell } from '../../utils/csv.js';
 import { Stat } from '../../components/primitives/Stat.jsx';
 import { DataTableDisclosure } from '../../components/primitives/DataTableDisclosure.jsx';
 import { EmojiIcon } from '../../components/primitives/EmojiIcon.jsx';
@@ -496,11 +497,11 @@ function LocationSection({ items, supplies, settings, isMobile }) {
 
   function exportCSV() {
     const rows = [
-      ['Type', 'ID', 'Description', 'Status / Qty', 'Ministry', 'Tags'],
-      ...locItems.map(i => ['Item', i.itemId, i.description, i.status, i.ministry || '', (i.tags || []).join('; ')]),
-      ...locSupplies.map(s => ['Supply', s.supplyId, s.description, s.quantity + (s.unit ? ' ' + s.unit : ''), s.ministry || '', (s.tags || []).join('; ')]),
+      ['Type', 'ID', 'Description', 'Spot', 'Status / Qty', 'Ministry', 'Tags'],
+      ...locItems.map(i => ['Item', i.itemId, i.description, i.spot || '', i.status, i.ministry || '', (i.tags || []).join('; ')]),
+      ...locSupplies.map(s => ['Supply', s.supplyId, s.description, s.spot || '', s.quantity + (s.unit ? ' ' + s.unit : ''), s.ministry || '', (s.tags || []).join('; ')]),
     ];
-    const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const csv = rows.map(r => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -542,10 +543,11 @@ function LocationSection({ items, supplies, settings, isMobile }) {
             {locItems.length === 0
               ? <p style={{ color: B.textLight, fontSize: 13 }}>No active items at this location.</p>
               : <SimpleTable
-                  headers={['ID', 'Description', 'Status', 'Ministry']}
+                  headers={['ID', 'Description', 'Spot', 'Status', 'Ministry']}
                   rows={locItems.map(i => [
                     <span key="id" style={{ fontFamily: 'monospace', fontSize: 12 }}>{i.itemId}</span>,
                     i.description,
+                    i.spot || <span key="spot" style={{ color: B.textLight }}>—</span>,
                     <span key="status" style={{ color: i.status === 'Available' ? B.teal : i.status === 'Checked Out' ? B.gold : B.textMid, fontWeight: 600, fontSize: 12 }}>{i.status}</span>,
                     i.ministry || <span key="ministry" style={{ color: B.textLight }}>—</span>,
                   ])}
@@ -560,10 +562,11 @@ function LocationSection({ items, supplies, settings, isMobile }) {
             {locSupplies.length === 0
               ? <p style={{ color: B.textLight, fontSize: 13 }}>No supplies at this location.</p>
               : <SimpleTable
-                  headers={['ID', 'Description', 'In Stock', 'Min', 'Ministry']}
+                  headers={['ID', 'Description', 'Spot', 'In Stock', 'Min', 'Ministry']}
                   rows={locSupplies.map(s => [
                     <span key="id" style={{ fontFamily: 'monospace', fontSize: 12 }}>{s.supplyId}</span>,
                     s.description,
+                    s.spot || <span key="spot" style={{ color: B.textLight }}>—</span>,
                     <span key="qty" style={{ color: s.quantity <= s.minQuantity ? B.red : B.teal, fontWeight: 600 }}>{s.quantity} {s.unit || ''}</span>,
                     s.minQuantity ?? '—',
                     s.ministry || <span key="ministry" style={{ color: B.textLight }}>—</span>,

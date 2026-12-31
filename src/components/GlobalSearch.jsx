@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { B, f1, f2, inp } from './brand/tokens.js';
+import { matchesSearch, placeText } from '../lib/inventoryView.js';
 
 // Global search / command palette (Cmd/Ctrl+K). Read-only over the collections
 // the store already subscribes to — no extra Firestore reads, no index. Each
@@ -21,8 +22,8 @@ function buildResults(store, canSeeHub, q) {
 
   // Items (core)
   take((store.items || []).filter(i =>
-    m(i.description, q) || m(i.itemId, q) || m(i.location, q) || m(i.category, q)),
-    i => ({ key: 'item-' + i._docId, type: 'Item', icon: '📦', title: i.description || i.itemId, subtitle: [i.itemId, i.location].filter(Boolean).join(' · '), nav: { kind: 'item', itemId: i.itemId } }));
+    matchesSearch(i, q) || m(i.category, q)),
+    i => ({ key: 'item-' + i._docId, type: 'Item', icon: '📦', title: i.description || i.itemId, subtitle: [i.itemId, placeText(i)].filter(Boolean).join(' · '), nav: { kind: 'item', itemId: i.itemId } }));
 
   // People (people_access hub)
   if (canSeeHub('people_access')) {
@@ -60,9 +61,8 @@ function buildResults(store, canSeeHub, q) {
   }
 
   // Supplies (core)
-  take((store.supplies || []).filter(s =>
-    m(s.description, q) || m(s.supplyId, q) || m(s.location, q)),
-    s => ({ key: 'supply-' + s._docId, type: 'Supply', icon: '🧴', title: s.description || s.supplyId, subtitle: [s.supplyId, s.location].filter(Boolean).join(' · '), nav: { kind: 'tab', tab: 'supplies' } }));
+  take((store.supplies || []).filter(s => matchesSearch(s, q)),
+    s => ({ key: 'supply-' + s._docId, type: 'Supply', icon: '🧴', title: s.description || s.supplyId, subtitle: [s.supplyId, placeText(s)].filter(Boolean).join(' · '), nav: { kind: 'tab', tab: 'supplies' } }));
 
   // Reservations (core)
   take((store.reservations || []).filter(r =>

@@ -18,6 +18,8 @@ import { taskQueryArms, mergeArchiveArms } from './utils/workQueries.js';
 import { activityLaneBounds, mergeActivityLanes } from './lib/activity-lanes.js';
 import { describeError } from './lib/saveError.js';
 import { transitionItem, isRowForRecord, mergeHistory } from './lib/itemTransitions.js';
+import { sortByName } from './lib/inventoryView.js';
+import { useSettingsLists } from './hooks/useSettingsLists.js';
 
 // ── Work model (unified Tasks + Maintenance) ─────────────────────────────────
 // Tasks and maintenance tickets live in one `workItems` collection (a single
@@ -252,14 +254,14 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
 
     // Items
     unsubs.push(onSnapshotResilient('items', collection(db, 'churches', churchId, 'items'), (snap) => {
-      setItems(snap.docs.map(d => ({ _docId: d.id, ...d.data() })));
+      setItems(sortByName(snap.docs.map(d => ({ _docId: d.id, ...d.data() }))));
       if (!snap.metadata.fromCache) setItemsLoaded(true); // offline, an empty cache answers first
       checkDone('items');
     }, (err) => { handleErr(err, { listener: true }); checkDone('items'); }));
 
     // Supplies
     unsubs.push(onSnapshotResilient('supplies', collection(db, 'churches', churchId, 'supplies'), (snap) => {
-      setSupplies(snap.docs.map(d => ({ _docId: d.id, ...d.data() })));
+      setSupplies(sortByName(snap.docs.map(d => ({ _docId: d.id, ...d.data() }))));
       checkDone('supplies');
     }, (err) => { handleErr(err, { listener: true }); checkDone('supplies'); }));
 
@@ -605,10 +607,10 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         updatedAt: new Date().toISOString()
       });
       const renamed = updates.itemId && prev.itemId && updates.itemId !== prev.itemId;
-      const relocated = updates.location !== undefined && updates.location !== (prev.location || '');
+      const moved = ['location', 'spot'].some(k => updates[k] !== undefined && updates[k] !== (prev[k] || ''));
       await logActivity('edit_item', updates.itemId || prev.itemId || docId, userId, {
         description: updates.description ?? prev.description,
-        ...(relocated && { location: updates.location }),
+        ...(moved && { location: updates.location ?? prev.location, spot: (updates.spot ?? prev.spot) || undefined }),
         ...(renamed && { previousItemId: prev.itemId }),
       }, docId);
       return true;
@@ -803,7 +805,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
       const reason = check?.(src);
       if (reason) return { reason };
       tx.set(newRef, {
-        description: src.description || '', location: src.location || '',
+        description: src.description || '', location: src.location || '', spot: src.spot || '',
         roomDocId: src.roomDocId || '', roomName: src.roomName || '',
         ministry: src.ministry || '', tags: src.tags || [], notes: src.notes || '',
         ...build(src),
@@ -871,9 +873,14 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     }
   }, [churchId, userProfile?.name]);
 
+  const { addListEntry, removeListEntry, renameListEntry, copySpaceName } =
+    useSettingsLists({ churchId, userId: userProfile?.uid, logActivity, handleErr, setError });
+
   // ── Reservations ──
+  // Returns whether it was saved, like the item writes: callers must not say "booked"
+  // otherwise (COH-020).
   const addReservation = useCallback(async (res, userId, userName) => {
-    if (createBlocked('reservation')) return;
+    if (createBlocked('reservation')) return false;
     try {
       await addDoc(collection(db, 'churches', churchId, 'reservations'), {
         ...res,
@@ -882,7 +889,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         status: res.status || 'Pending', // auto-approve path passes 'Approved' (Phase 4)
         createdAt: new Date().toISOString()
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const updateReservation = useCallback(async (docId, updates) => {
@@ -1330,8 +1338,9 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         ...updates,
         updatedAt: new Date().toISOString(),
       });
-    } catch (err) { handleErr(err); }
-  }, [churchId]);
+    } catch (err) { handleErr(err); return false; }
+    return updates.name === undefined ? true : copySpaceName(docId, updates.name);
+  }, [churchId, copySpaceName]);
 
   const deleteRoom = useCallback(async (docId) => {
     try {
@@ -1919,7 +1928,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     tasks,
     loading, error, workItemsError,
     loadOlderActivityLog, loadActivityLogSince, loadRecordHistory,
-    updateSettings, updateConfig, updateChurchCode,
+    updateSettings, updateConfig, updateChurchCode, addListEntry, removeListEntry, renameListEntry,
     addItem, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem,
     addSupply, updateSupply, useSupply, restockSupply, deleteSupply,
     moveItemToSupply, moveSupplyToItem,

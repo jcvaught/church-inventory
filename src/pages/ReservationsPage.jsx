@@ -1,4 +1,4 @@
-import { useState, useMemo, useContext } from 'react';
+import { useState, useMemo, useContext, useRef } from 'react';
 import { LinkedTaskRef } from '../components/board/LinkedTaskRef.jsx';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { MobileCtx } from '../hooks/useMobile.js';
@@ -193,6 +193,9 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
   const [recurring, setRecurring] = useState(false);
   const [recurrenceFreq, setRecurrenceFreq] = useState("weekly");
   const [recurrenceEnd, setRecurrenceEnd] = useState("");
+  // A series that saved only some of its dates. Submitting the same form again saves
+  // the rest into the same series instead of clashing with its own first dates.
+  const partialSeries = useRef(null); // { key, groupId, saved: Set of event dates }
 
 
   // ── Phase 6: cross-hub moat — equipment holds + setup task off a room booking ──
@@ -258,7 +261,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
     const autoApprove = isAdmin || isManager;
     setEqHoldSaving(true);
     try {
-      await addReservation({
+      const saved = await addReservation({
         resourceType: RESOURCE_TYPE.ITEM,
         itemDocId: item._docId,
         itemId: item.itemId,
@@ -272,6 +275,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         linkedReservationDocId: eqHoldRes._docId,
         ...(autoApprove ? { status: RES_STATUS.APPROVED, approvedBy: userId, approvedByName: userName, approvedAt: new Date().toISOString() } : {}),
       }, userId, userName);
+      if (!saved) { setEqHoldErr("Not saved. The equipment is not reserved yet."); setEqHoldSaving(false); return; }
       setEqHoldRes(null); setEqHoldItem("");
       flash(autoApprove ? "Equipment reserved for this event." : "Equipment requested for this event.");
     } catch { setEqHoldErr("Could not reserve that equipment. Try again."); }
@@ -355,14 +359,17 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
       teardownMinutes: form.teardownMinutes ? parseInt(form.teardownMinutes, 10) : 0,
     } : {};
     // Rooms get time-aware conflict detection (findRoomConflict); items stay date-overlap.
-    const itemConflict = (eventDate, returnDate) => reservations.find(r => {
+    const seriesKey = JSON.stringify([resourceType, form, allDay, recurrenceFreq, recurrenceEnd]);
+    const partial = recurring && partialSeries.current?.key === seriesKey ? partialSeries.current : null;
+    const others = partial ? reservations.filter(r => r.recurrenceGroupId !== partial.groupId) : reservations;
+    const itemConflict = (eventDate, returnDate) => others.find(r => {
       if (r.itemDocId !== form.itemDocId) return false;
       if (r.status !== RES_STATUS.PENDING && r.status !== RES_STATUS.APPROVED) return false;
       const bStart = r.eventDate, bEnd = r.returnDate || r.eventDate;
       return eventDate <= bEnd && (returnDate || eventDate) >= bStart;
     });
     const conflictFor = (eventDate, returnDate) => isRoom
-      ? findRoomConflict({ roomDocId: form.roomDocId, eventDate, returnDate, ...times }, reservations)
+      ? findRoomConflict({ roomDocId: form.roomDocId, eventDate, returnDate, ...times }, others)
       : itemConflict(eventDate, returnDate);
     const conflictMsg = (c, dateLabel) => {
       const when = (timed && c.startTime)
@@ -439,7 +446,6 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
           eventDate: evDate,
           returnDate: form.returnDate ? localDateStr(new Date(new Date(evDate + 'T00:00:00').getTime() + retOffset)) : '',
         }));
-        const extraDates = allDates.slice(1);
         for (const d of allDates) {
           const blk = unavailableFor(d.eventDate, d.returnDate);
           if (blk) {
@@ -454,14 +460,23 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
             return;
           }
         }
-        const groupId = crypto.randomUUID();
-        await addReservation({ ...baseRes, recurrenceGroupId: groupId, recurrenceFreq }, userId, userName);
-        for (const d of extraDates) {
-          await addReservation({ ...baseRes, eventDate: d.eventDate, returnDate: d.returnDate, recurrenceGroupId: groupId, recurrenceFreq }, userId, userName);
+        const series = partial || { key: seriesKey, groupId: crypto.randomUUID(), saved: new Set() };
+        partialSeries.current = series;
+        for (const d of allDates) {
+          if (series.saved.has(d.eventDate)) continue;
+          if (!await addReservation({ ...baseRes, eventDate: d.eventDate, returnDate: d.returnDate, recurrenceGroupId: series.groupId, recurrenceFreq }, userId, userName)) break;
+          series.saved.add(d.eventDate);
         }
+        if (series.saved.size < allDates.length) {
+          setConflictErr(series.saved.size
+            ? `Only ${series.saved.size} of ${allDates.length} dates were saved. Submit again to save the rest.`
+            : "Not saved. None of the dates were booked.");
+          return;
+        }
+        partialSeries.current = null;
         flash(`Reservation series ${autoApprove ? 'booked' : 'created'} (${allDates.length} occurrences)!`);
       } else {
-        await addReservation(baseRes, userId, userName);
+        if (!await addReservation(baseRes, userId, userName)) { setConflictErr("Not saved. Nothing was booked."); return; }
         flash(autoApprove ? "Reservation booked!" : "Reservation requested!");
       }
       setForm(emptyRes);
@@ -586,7 +601,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         <h2 style={{ fontFamily:f1, fontSize:22, fontWeight:700, color:B.navy, margin:0 }}>Reservations</h2>
         <div style={{ display:"flex", gap:8 }}>
           {reservations.length > 0 && <button aria-label="Export reservations as CSV" onClick={()=>exportReservationsCSV(reservations)} style={{ ...btnS, fontSize:13, padding:"9px 18px" }}>⬇ Export CSV</button>}
-          <button onClick={()=>{setForm(emptyRes);setAllDay(false);setShowBuffers(false);setRecurring(false);setRecurrenceEnd("");setShowAdd(true);}} style={btnP}>+ New Reservation</button>
+          <button onClick={()=>{partialSeries.current=null;setForm(emptyRes);setAllDay(false);setShowBuffers(false);setRecurring(false);setRecurrenceEnd("");setShowAdd(true);}} style={btnP}>+ New Reservation</button>
         </div>
       </div>
 

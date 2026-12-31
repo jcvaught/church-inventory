@@ -19,25 +19,11 @@ import { localDateStr } from '../utils/date.js';
 import { canManageItem } from '../utils/roleHelpers.js';
 import { ITEM_STATUS } from '../utils/constants.js';
 import { parseMinQuantity } from '../lib/itemTransitions.js';
-import { matchesSearch, liveFilter, locationForSpace } from '../lib/inventoryView.js';
+import { matchesSearch, liveFilter, locationForSpace, generateId, canonicalSpot, placeText, changedPlace } from '../lib/inventoryView.js';
+import { SpotField } from '../components/SpotField.jsx';
 import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { formatPhone } from '../utils/phone.js';
 // qrcode imported dynamically in the QR-generation effect below — keeps it out of the main bundle.
-
-function generateId(description, existingIds) {
-  const skip = new Set(['a','an','the','of','in','for','and','or','to']);
-  const words = description.trim().split(/\s+/).filter(w => !skip.has(w.toLowerCase()));
-  if (!words.length) return '';
-  const prefix = words[0].replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase();
-  if (prefix.length < 2) return '';
-  const re = new RegExp('^' + prefix + '-(\\d+)$', 'i');
-  let max = 0;
-  for (const id of existingIds) {
-    const m = String(id).match(re);
-    if (m) max = Math.max(max, parseInt(m[1], 10));
-  }
-  return prefix + '-' + String(max + 1).padStart(3, '0');
-}
 
 const FILTER_STATUSES = [ITEM_STATUS.AVAILABLE, ITEM_STATUS.CHECKED_OUT, ITEM_STATUS.IN_USE, ITEM_STATUS.UNDER_REPAIR];
 const RETIRE_REASONS = { Broken:'Broken beyond repair', Obsolete:'Obsolete / Replaced', Lost:'Lost or Missing', Donated:'Donated', Sold:'Sold', Other:'Other' };
@@ -47,7 +33,8 @@ function DetailField({ label, wide, children }) {
 }
 
 export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemConsumed }) {
-  const { items, itemsLoaded, supplies, settings, config, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, updateSettings } = store;
+  const { items, itemsLoaded, supplies, settings, config, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, addListEntry } = store;
+  const records = useMemo(() => [...items, ...supplies], [items, supplies]); // IDs and spots are shared by both lists
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const _isMobile = useContext(MobileCtx);
   const activeItems = useMemo(() => items.filter(i => i.status !== ITEM_STATUS.DISPOSED), [items]);
@@ -58,6 +45,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   const [savedLocationFilter, setLocationFilter] = useState(() => localStorage.getItem('inv_locationFilter') || 'all');
   const [savedSpaceFilter, setSpaceFilter] = useState(() => localStorage.getItem('inv_spaceFilter') || 'all');
   const [savedMinistryFilter, setMinistryFilter] = useState(() => localStorage.getItem('inv_ministryFilter') || 'all');
+  const [savedTagFilter, setTagFilter] = useState(() => localStorage.getItem('inv_tagFilter') || 'all');
   const [showDisposed, setShowDisposed] = useState(false);
   const locations = settings?.locations || [];
   const ministries = settings?.ministries || [];
@@ -66,10 +54,12 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   const locationFilter = liveFilter(savedLocationFilter, locations, 'all');
   const spaceFilter = liveFilter(savedSpaceFilter, activeRooms.map(x => x._docId), 'all');
   const ministryFilter = liveFilter(savedMinistryFilter, ministries, 'all');
+  const tagFilter = liveFilter(savedTagFilter, tagOptions, 'all');
 
   function setLocation(v) { setLocationFilter(v); localStorage.setItem('inv_locationFilter', v); }
   function setSpace(v) { setSpaceFilter(v); localStorage.setItem('inv_spaceFilter', v); }
   function setMinistry(v) { setMinistryFilter(v); localStorage.setItem('inv_ministryFilter', v); }
+  function setTag(v) { setTagFilter(v); localStorage.setItem('inv_tagFilter', v); }
   function setStatus(v) { setStatusFilter(v); localStorage.setItem('inv_statusFilter', v); }
 
   // Role helpers (needed in useEffect dep arrays — must be before any useEffect)
@@ -94,12 +84,13 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [bulkModal, setBulkModal] = useState(null); // 'coWarn'|'co'|'retWarn'|'ret'|'loc'
-  const [bulkData, setBulkData] = useState({ coItems: [], retItems: [], skipped: 0, retCondition: 'Good', newLoc: '' });
+  const [bulkData, setBulkData] = useState({ coItems: [], retItems: [], skipped: 0, retCondition: 'Good', newLoc: '', newSpot: '' });
   const bulkCoItems      = bulkData.coItems;
   const bulkRetItems     = bulkData.retItems;
   const bulkSkipped      = bulkData.skipped;
   const bulkRetCondition = bulkData.retCondition;
   const bulkNewLoc       = bulkData.newLoc;
+  const bulkNewSpot      = bulkData.newSpot;
 
   useEffect(() => {
     if (!showDetail) { setDetailQrUrl(''); return; }
@@ -148,7 +139,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   }, [bulkMode, isAdmin, isManager]);
 
   // Forms
-  const emptyItem = { itemId:"", description:"", location:"", roomDocId:"", roomName:"", ministry:"", status:ITEM_STATUS.AVAILABLE, condition:"Good", notes:"", tags:[], purchaseDate:"", purchasePrice:"", warrantyExpiry:"", estimatedValue:"" };
+  const emptyItem = { itemId:"", description:"", location:"", spot:"", roomDocId:"", roomName:"", ministry:"", status:ITEM_STATUS.AVAILABLE, condition:"Good", notes:"", tags:[], purchaseDate:"", purchasePrice:"", warrantyExpiry:"", estimatedValue:"" };
   const [itemForm, setItemForm] = useState(emptyItem);
   const [idTouched, setIdTouched] = useState(false);
   const [coForm, setCoForm] = useState({ person:"", purpose:"", ministry:"", date:"", returnDate:"" });
@@ -178,8 +169,9 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     if (locationFilter !== "all" && item.location !== locationFilter) return false;
     if (spaceFilter !== "all" && item.roomDocId !== spaceFilter) return false;
     if (ministryFilter !== "all" && item.ministry !== ministryFilter) return false;
+    if (tagFilter !== "all" && !(item.tags || []).includes(tagFilter)) return false;
     return true;
-  }), [showDisposed, shownItems, search, statusFilter, locationFilter, spaceFilter, ministryFilter]);
+  }), [showDisposed, shownItems, search, statusFilter, locationFilter, spaceFilter, ministryFilter, tagFilter]);
 
   // Bulk actions cover everything selected, including rows a search or filter now
   // hides, and forget records that someone else has since deleted or retired.
@@ -214,7 +206,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
         const desc = result.data.description;
         setItemForm(f => {
           const u = { ...f, description: desc };
-          if (!idTouched) u.itemId = generateId(desc, items.map(i => i.itemId));
+          if (!idTouched) u.itemId = generateId(desc, records);
           return u;
         });
       } else {
@@ -246,7 +238,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   function startBulkCheckout() {
     const sel = selectedItems;
     const coable = sel.filter(i => i.status === 'Available');
-    setBulkData({ coItems: coable, retItems: [], skipped: sel.length - coable.length, retCondition: 'Good', newLoc: '' });
+    setBulkData({ coItems: coable, retItems: [], skipped: sel.length - coable.length, retCondition: 'Good', newLoc: '', newSpot: '' });
     setCoForm({ person:"", purpose:"", ministry:"", date:today, returnDate:"" });
     if (sel.length - coable.length > 0) setBulkModal('coWarn');
     else setBulkModal('co');
@@ -291,16 +283,20 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   async function handleBulkLocation() {
     if (!bulkNewLoc) { flashError('Please select a location.'); return; }
     const sel = selectedItems;
+    // The old shelf means nothing in the new place, so a blank spot clears it.
+    const spot = canonicalSpot(bulkNewSpot, records, bulkNewLoc, sel.map(i => i._docId));
+    const place = placeText({ location: bulkNewLoc, spot });
+    const losing = spot ? 0 : sel.filter(i => i.spot).length;
     if (!await confirm({
       title: 'Move items?',
-      message: `Change location for ${sel.length} item${sel.length !== 1 ? 's' : ''} to "${bulkNewLoc}"?`,
+      message: `Move ${sel.length} item${sel.length !== 1 ? 's' : ''} to "${place}"?${losing ? ` The old spot will be cleared on ${losing} of them.` : ''}`,
       confirmLabel: 'Move',
     })) return;
     setSaving(true);
     const results = await Promise.all(sel.map(item =>
-      updateItem(item._docId, { location:bulkNewLoc }, userId, userName, item)
+      updateItem(item._docId, { location:bulkNewLoc, spot }, userId, userName, item)
     ));
-    finishBulk(sel, results, `${sel.length} item${sel.length !== 1 ? 's' : ''} moved to ${bulkNewLoc}.`);
+    finishBulk(sel, results, `${sel.length} item${sel.length !== 1 ? 's' : ''} moved to ${place}.`);
   }
 
   // ── Bulk Export ──
@@ -332,6 +328,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       itemId: itemForm.itemId.trim(),
       description: itemForm.description.trim(),
       location: itemForm.location,
+      spot: canonicalSpot(itemForm.spot, records, itemForm.location),
       roomDocId: itemForm.roomDocId || "",
       roomName: itemForm.roomName || "",
       ministry: itemForm.ministry,
@@ -360,6 +357,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   // ── Edit Item ──
   async function handleEdit() {
     if (!showEdit) return;
+    if (!itemForm.description.trim()) { flashError("Description is required."); return; }
     if (itemForm.itemId.trim().length < 3) { flashError("Item ID must be at least 3 characters."); return; }
     const duplicate = items.find(i => i.itemId === itemForm.itemId.trim() && i._docId !== showEdit._docId);
     if (duplicate) { flashError(`Item ID "${itemForm.itemId.trim()}" is already used by another item.`); return; }
@@ -377,10 +375,11 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
         return;
       }
     }
-    const ok = await updateItem(showEdit._docId, {
+    const ok = await updateItem(showEdit._docId, changedPlace({
       itemId: itemForm.itemId.trim(),
       description: itemForm.description.trim(),
       location: itemForm.location,
+      spot: canonicalSpot(itemForm.spot, records, itemForm.location, [showEdit._docId]),
       roomDocId: itemForm.roomDocId || "",
       roomName: itemForm.roomName || "",
       ministry: itemForm.ministry,
@@ -392,7 +391,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       purchasePrice: itemForm.purchasePrice !== "" ? Number(itemForm.purchasePrice) : null,
       warrantyExpiry: itemForm.warrantyExpiry || null,
       estimatedValue: itemForm.estimatedValue !== "" ? Number(itemForm.estimatedValue) : null,
-    }, userId, userName, showEdit);
+    }, showEdit), userId, userName, showEdit);
     if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
     setPhotoFile(null);
@@ -535,6 +534,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       itemId: item.itemId || "",
       description: item.description || "",
       location: item.location || "",
+      spot: item.spot || "",
       roomDocId: item.roomDocId || "",
       roomName: item.roomName || "",
       ministry: item.ministry || "",
@@ -558,9 +558,10 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     const desc = item.description || "";
     setIdTouched(false);
     setItemForm({
-      itemId: generateId(desc, items.map(i => i.itemId)),
+      itemId: generateId(desc, records),
       description: desc,
       location: item.location || "",
+      spot: item.spot || "",
       roomDocId: item.roomDocId || "",
       roomName: item.roomName || "",
       ministry: item.ministry || "",
@@ -588,10 +589,10 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       tags: prev.tags.includes(tag) ? prev.tags.filter(t => t !== tag) : [...prev.tags, tag]
     }));
   }
-  function addNewItemTag() {
+  async function addNewItemTag() {
     const tag = newTagInput.trim();
     if (!tag || tagOptions.map(t => t.toLowerCase()).includes(tag.toLowerCase())) return;
-    updateSettings({ tags: [...tagOptions, tag] });
+    if (!await addListEntry('tags', tag)) return; // the store already said why
     setItemForm(prev => ({ ...prev, tags: [...prev.tags, tag] }));
     setNewTagInput("");
   }
@@ -601,10 +602,10 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     const acts = [];
     if (item.status === ITEM_STATUS.AVAILABLE) {
       acts.push(<button key="co" onClick={(e)=>{e.stopPropagation();setCoForm({ person:userName, purpose:"", ministry:item.ministry||"", date:today, returnDate:"" });setActiveModal({ type:'checkout', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Check Out</button>);
-      acts.push(<button key="rep" onClick={(e)=>{e.stopPropagation();setActiveModal({ type:'repair', item });}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>Send to Repair</button>);
+      acts.push(<button key="rep" onClick={(e)=>{e.stopPropagation();setRepairForm({ issue:"", handler:"", expectedDate:"" });setActiveModal({ type:'repair', item });}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>Send to Repair</button>);
     }
     if (item.status === ITEM_STATUS.CHECKED_OUT || item.status === ITEM_STATUS.IN_USE) {
-      acts.push(<button key="ret" onClick={(e)=>{e.stopPropagation();setActiveModal({ type:'return', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12, background:B.gold }}>Return</button>);
+      acts.push(<button key="ret" onClick={(e)=>{e.stopPropagation();setRetForm({ condition:"Good", notes:"" });setActiveModal({ type:'return', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12, background:B.gold }}>Return</button>);
     }
     if (item.status === ITEM_STATUS.UNDER_REPAIR) {
       acts.push(<button key="fixed" onClick={(e)=>{e.stopPropagation();handleRepaired(item);}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Mark Repaired</button>);
@@ -652,7 +653,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             <button type="button" title={item.description || "Unnamed"} style={{ display:"block", maxWidth:"100%", padding:0, border:"none", background:"none", cursor:"pointer", textAlign:"left", fontFamily:"inherit", fontWeight:600, fontSize:14, color:B.navy, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{item.description || "Unnamed"}</button>
             <div style={{ fontSize:12, color:B.textLight, display:"flex", gap:8, flexWrap:"wrap", marginTop:2 }}>
               <span style={{ fontFamily:"monospace", letterSpacing:1 }}>{item.itemId}</span>
-              {item.location && !isMob && <span><EmojiIcon emoji="📍" decorative /> {item.location}</span>}
+              {placeText(item) && <span><EmojiIcon emoji="📍" decorative /> {placeText(item)}</span>}
               {item.assignedTo && <span><EmojiIcon emoji="👤" decorative /> {item.assignedTo}</span>}
               {overdue && <span style={{ color:B.red, fontWeight:700 }}>OVERDUE</span>}
               {item.status === ITEM_STATUS.DISPOSED && <span>Retired{item.disposedDate ? ` ${item.disposedDate}` : ""}{item.disposedReason ? ` · ${RETIRE_REASONS[item.disposedReason] || item.disposedReason}` : ""}</span>}
@@ -676,6 +677,8 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     [ITEM_STATUS.IN_USE]:       activeItems.filter(i=>i.status===ITEM_STATUS.IN_USE).length,
     [ITEM_STATUS.UNDER_REPAIR]: activeItems.filter(i=>i.status===ITEM_STATUS.UNDER_REPAIR).length,
   };
+
+  const filterStyle = { ...inp, width:"auto", minWidth:0, flex:_isMobile ? "1 1 40%" : "0 1 180px" }; // two per row on a phone
 
   return (
     <div>
@@ -738,31 +741,37 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
               ref={searchRef}
               aria-label="Search items"
               style={{...inp, paddingLeft:36}}
-              placeholder="Search by name, ID, location, space, or tag..."
+              placeholder="Search by name, ID, place, tag, or notes..."
               value={search} onChange={e=>setSearch(e.target.value)}
             />
             <span aria-hidden="true" style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", fontSize:14, color:B.textLight }}>🔍</span>
           </div>
-          {!showDisposed && <select aria-label="Filter by status" value={statusFilter} onChange={e=>setStatus(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
+          {!showDisposed && <select aria-label="Filter by status" value={statusFilter} onChange={e=>setStatus(e.target.value)} style={filterStyle}>
             <option value="all">All Statuses ({counts.all})</option>
             {FILTER_STATUSES.map(st => <option key={st} value={st}>{st} ({counts[st]})</option>)}
           </select>}
           {locations.length > 0 && (
-            <select aria-label="Filter by location" value={locationFilter} onChange={e=>setLocation(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
+            <select aria-label="Filter by location" value={locationFilter} onChange={e=>setLocation(e.target.value)} style={filterStyle}>
               <option value="all">All Locations</option>
               {locations.map(l => <option key={l} value={l}>{l}</option>)}
             </select>
           )}
           {activeRooms.length > 0 && (
-            <select aria-label="Filter by space" value={spaceFilter} onChange={e=>setSpace(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
+            <select aria-label="Filter by space" value={spaceFilter} onChange={e=>setSpace(e.target.value)} style={filterStyle}>
               <option value="all">All Spaces</option>
               {activeRooms.map(r => <option key={r._docId} value={r._docId}>{r.name}</option>)}
             </select>
           )}
           {ministries.length > 0 && (
-            <select aria-label="Filter by ministry" value={ministryFilter} onChange={e=>setMinistry(e.target.value)} style={{...inp, width:"auto", flex:"0 1 180px"}}>
+            <select aria-label="Filter by ministry" value={ministryFilter} onChange={e=>setMinistry(e.target.value)} style={filterStyle}>
               <option value="all">All Ministries</option>
               {ministries.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+          )}
+          {tagOptions.length > 0 && (
+            <select aria-label="Filter by tag" value={tagFilter} onChange={e=>setTag(e.target.value)} style={filterStyle}>
+              <option value="all">All Tags</option>
+              {tagOptions.map(t => <option key={t} value={t}>{t}</option>)}
             </select>
           )}
         </div>
@@ -790,7 +799,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           {selectedItems.length > 0 && <>
             <button onClick={startBulkCheckout} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}>Check Out</button>
             <button onClick={startBulkReturn} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}><EmojiIcon emoji="↩" decorative /> Return</button>
-            {locations.length > 0 && (isAdmin || isManager) && <button onClick={()=>{setBulkData(d=>({...d,newLoc:''}));setBulkModal('loc');}} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}><EmojiIcon emoji="📍" decorative /> Location</button>}
+            {locations.length > 0 && (isAdmin || isManager) && <button onClick={()=>{setBulkData(d=>({...d,newLoc:'',newSpot:''}));setBulkModal('loc');}} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}><EmojiIcon emoji="📍" decorative /> Location</button>}
             <button aria-label="Export selected items as CSV" onClick={handleBulkExport} style={{ ...btnS, fontSize:12, padding:"6px 12px" }}>⬇ Export</button>
           </>}
           <button onClick={exitBulkMode} style={{ background:"rgba(255,255,255,0.1)", border:"1px solid rgba(255,255,255,0.2)", borderRadius:8, color:"#fff", cursor:"pointer", fontSize:12, padding:"6px 12px", fontFamily:f1, fontWeight:600 }}>Cancel</button>
@@ -835,6 +844,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             <DetailField label="Item ID"><span style={{ fontFamily:"monospace" }}>{showDetail.itemId}</span></DetailField>
             <DetailField label="Status"><Badge status={showDetail.status}/></DetailField>
             <DetailField label="Location">{showDetail.location || "—"}</DetailField>
+            {showDetail.spot && <DetailField label="Spot">{showDetail.spot}</DetailField>}
             {showDetail.roomName && <DetailField label="Space">🏛️ {showDetail.roomName}</DetailField>}
             <DetailField label="Ministry">{showDetail.ministry || "—"}</DetailField>
             <DetailField label="Condition">{showDetail.condition || "—"}</DetailField>
@@ -922,7 +932,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
                         {l.details?.person && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.person}</span>}
                         {l.details?.purpose && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.purpose}</span>}
                         {l.details?.condition && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.condition}</span>}
-                        {l.action === 'edit_item' && l.details?.location && <span style={{ fontSize:12, color:B.textMid }}> · moved to {l.details.location}</span>}
+                        {l.action === 'edit_item' && placeText(l.details || {}) && <span style={{ fontSize:12, color:B.textMid }}> · moved to {placeText(l.details)}</span>}
                         {l.details?.previousItemId && <span style={{ fontSize:12, color:B.textMid }}> · was {l.details.previousItemId}</span>}
                         <span style={{ fontSize:11, color:B.textLight }}> · {l.performedByName}</span>
                       </div>
@@ -960,7 +970,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       {showMoveToSupply && (
         <Modal open={!!showMoveToSupply} onClose={()=>setShowMoveToSupply(null)} title={`Move to Supplies: ${showMoveToSupply?.description||""}`}>
           <p style={{ fontSize:13, color:B.textMid, marginBottom:16 }}>
-            Description, location, ministry, tags, and notes will carry over. The inventory record will be permanently deleted.
+            Description, location, spot, ministry, tags, and notes will carry over. The inventory record will be permanently deleted.
           </p>
           <FF label="Supply ID" required>
             <input style={inp} value={moveSupplyForm.supplyId} onChange={e=>setMoveSupplyForm({...moveSupplyForm, supplyId:e.target.value})} placeholder="e.g. BATT-AA (min 3 chars)" autoFocus/>
@@ -980,10 +990,10 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
 
       {/* ═══ ADD ITEM MODAL ═══ */}
       <Modal open={showAdd} onClose={()=>setActiveModal(null)} title="Add New Item">
-        <FF label="Description"><input style={inp} value={itemForm.description} onChange={e=>{const d=e.target.value;setItemForm(f=>{const u={...f,description:d};if(!idTouched)u.itemId=generateId(d,items.map(i=>i.itemId));return u;});}} placeholder="e.g. Wireless Microphone A" autoFocus/></FF>
+        <FF label="Description"><input style={inp} value={itemForm.description} onChange={e=>{const d=e.target.value;setItemForm(f=>{const u={...f,description:d};if(!idTouched)u.itemId=generateId(d,records);return u;});}} placeholder="e.g. Wireless Microphone A" autoFocus/></FF>
         <FF label="Item ID"><input style={{...inp, fontFamily:"monospace", letterSpacing:1}} value={itemForm.itemId} onChange={e=>{setIdTouched(true);setItemForm({...itemForm,itemId:e.target.value.toUpperCase()});}} placeholder="Auto-filled from description"/></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-          <FF label="Location"><select style={inp} value={itemForm.location} onChange={e=>setItemForm({...itemForm, location:e.target.value})}>
+          <FF label="Location"><select style={inp} value={itemForm.location} onChange={e=>setItemForm({...itemForm, location:e.target.value, spot:itemForm.location?"":itemForm.spot})}>
             <option value="">— Select —</option>
             {locations.map(l => <option key={l} value={l}>{l}</option>)}
           </select></FF>
@@ -992,6 +1002,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             {ministries.map(m => <option key={m} value={m}>{m}</option>)}
           </select></FF>
         </div>
+        <SpotField value={itemForm.spot} onChange={spot=>setItemForm(f=>({...f, spot}))} location={itemForm.location} records={records} />
         {activeRooms.length > 0 && (
           <FF label="Space (optional)">
             <select style={inp} value={itemForm.roomDocId} onChange={e=>handleSelectSpace(e.target.value)}>
@@ -1063,7 +1074,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
         <FF label="Item ID"><input style={{...inp, fontFamily:"monospace", letterSpacing:1}} value={itemForm.itemId} onChange={e=>setItemForm({...itemForm, itemId:e.target.value.toUpperCase()})} placeholder="e.g. MIC-001"/></FF>
         <FF label="Description"><input style={inp} value={itemForm.description} onChange={e=>setItemForm({...itemForm, description:e.target.value})} placeholder="Description"/></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-          <FF label="Location"><select style={inp} value={itemForm.location} onChange={e=>setItemForm({...itemForm, location:e.target.value})}>
+          <FF label="Location"><select style={inp} value={itemForm.location} onChange={e=>setItemForm({...itemForm, location:e.target.value, spot:itemForm.location?"":itemForm.spot})}>
             <option value="">— Select —</option>
             {locations.map(l => <option key={l} value={l}>{l}</option>)}
           </select></FF>
@@ -1072,6 +1083,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             {ministries.map(m => <option key={m} value={m}>{m}</option>)}
           </select></FF>
         </div>
+        <SpotField value={itemForm.spot} onChange={spot=>setItemForm(f=>({...f, spot}))} location={itemForm.location} records={records} />
         {activeRooms.length > 0 && (
           <FF label="Space (optional)">
             <select style={inp} value={itemForm.roomDocId} onChange={e=>handleSelectSpace(e.target.value)}>
@@ -1126,7 +1138,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           )}
           <div><PhotoPicker id="photo-edit" label={photoPreview?"📷 Change Photo":"📷 Add Photo"} onFile={f=>{setPhotoFile(f);setPhotoPreview(URL.createObjectURL(f));}} /></div>
         </FF>
-        <button onClick={handleEdit} disabled={saving} style={{ ...btnP, width:"100%", opacity:saving?.5:1, marginTop:4 }}>
+        <button onClick={handleEdit} disabled={saving||!itemForm.description.trim()} style={{ ...btnP, width:"100%", opacity:(saving||!itemForm.description.trim())?.5:1, marginTop:4 }}>
           {saving ? "Saving..." : "Save Changes"}
         </button>
       </Modal>
@@ -1262,10 +1274,12 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
 
       {/* ═══ BULK LOCATION MODAL ═══ */}
       <Modal open={bulkModal === 'loc'} onClose={()=>setBulkModal(null)} title={`Change Location (${selectedItems.length} item${selectedItems.length !== 1 ? "s" : ""})`}>
-        <FF label="Move to Location"><select style={inp} value={bulkNewLoc} onChange={e=>setBulkData(d=>({...d,newLoc:e.target.value}))}>
+        <FF label="Move to Location"><select style={inp} value={bulkNewLoc} onChange={e=>setBulkData(d=>({...d,newLoc:e.target.value,newSpot:''}))}>
           <option value="">— Select location —</option>
           {locations.map(l => <option key={l} value={l}>{l}</option>)}
         </select></FF>
+        <SpotField value={bulkNewSpot} onChange={spot=>setBulkData(d=>({...d,newSpot:spot}))} location={bulkNewLoc} records={records} />
+        <p style={{ fontSize:12, color:B.textMid, margin:"-8px 0 14px" }}>Leave the spot blank to clear it. The old one no longer applies.</p>
         <button onClick={handleBulkLocation} disabled={saving||!bulkNewLoc} style={{ ...btnP, width:"100%", opacity:(saving||!bulkNewLoc)?.5:1, marginTop:4 }}>
           {saving ? "Moving..." : `Move ${selectedItems.length} Item${selectedItems.length !== 1 ? "s" : ""}`}
         </button>

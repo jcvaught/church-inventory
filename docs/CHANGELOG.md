@@ -6,6 +6,22 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-31 — Inventory hub: finding things, and the small bugs (COH-020 Batch A)
+
+Web only. Items and supplies have a `spot` inside their location, on forms, lists, detail, print, label, CSVs and the location report; the
+box suggests that location's spots and `canonicalSpot` keeps one spelling. Search (both pages, global) covers spot, tags and notes. The
+store sorts both lists A–Z. Items has a tag filter; supplies have editable notes; Supplies CSV gains tags, notes and spot. Bulk move sets a
+spot or clears the old one. Return and Repair forms reset when opened; Edit Item needs a description. One `generateId` for both lists.
+**Settings lists:** edits read the current list in a transaction. Renaming a location or tag adds the new name, moves the records in
+transactions of 100, then drops the old name, so an interrupted rename can be run again; renaming onto an existing entry combines them
+after a confirmation. Removing one still in use is refused with the count. Renaming a Space updates `roomName` on its records; a Space's own
+`location` text follows a location rename. Edit forms send back only the place and tags that were changed (`changedPlace`), so one left open
+during a rename cannot restore the old name. An open
+audit follows its items to the new name. **Reservations:** `addReservation` returns whether it saved; a failure says so and keeps the
+form, and a series that stops part way says how many saved and finishes the same series on the next submit. Every CSV export writes
+text starting with `=`, `+`, `-` or `@` as text (`csvCell`). Checked in the emulator with 234 items, including a rename killed at 100
+of 230 and reservations refused by the rules. No rules, index or function change.
+
 ## 2026-12-27 — Calendar feed returned 500 on every fetch (COH-019)
 
 The full calendar feed (`icsCalendarFeed`) failed for any church with the maintenance hub: the `workItems.dueDate` index override listed

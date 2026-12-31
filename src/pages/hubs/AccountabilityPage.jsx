@@ -6,6 +6,8 @@ import { Stat } from '../../components/primitives/Stat.jsx';
 import { EmojiIcon } from '../../components/primitives/EmojiIcon.jsx';
 import { MobileCtx } from '../../hooks/useMobile.js';
 import { localDateStr } from '../../utils/date.js';
+import { csvCell } from '../../utils/csv.js';
+import { followLocation } from '../../lib/settingsLists.js';
 
 const CONDITIONS = ['Good', 'Fair', 'Poor', 'Damaged'];
 
@@ -31,7 +33,7 @@ export function AccountabilityPage({ store, userProfile }) {
 
   // Audit flow
   const [auditStep, setAuditStep] = useState('list'); // list | setup | scanning
-  const [auditLocation, setAuditLocation] = useState(() => {
+  const [savedLocation, setAuditLocation] = useState(() => {
     if (!churchId) return '';
     try { return localStorage.getItem(`audit_location_${churchId}`) || ''; } catch { return ''; }
   });
@@ -39,6 +41,7 @@ export function AccountabilityPage({ store, userProfile }) {
     if (!churchId) return {};
     try { const s = localStorage.getItem(`audit_progress_${churchId}`); return s ? JSON.parse(s) : {}; } catch { return {}; }
   });
+  const [auditedIds, setAuditedIds] = useState([]); // the items the open audit started with
   const [saving, setSaving] = useState(false);
   const [flash, setFlash] = useState(null);
 
@@ -60,9 +63,9 @@ export function AccountabilityPage({ store, userProfile }) {
       localStorage.removeItem(`audit_location_${churchId}`);
     } else {
       localStorage.setItem(auditProgressKey, JSON.stringify(auditProgress));
-      if (auditLocation) localStorage.setItem(`audit_location_${churchId}`, auditLocation);
+      if (savedLocation) localStorage.setItem(`audit_location_${churchId}`, savedLocation);
     }
-  }, [auditProgress, auditProgressKey, auditLocation, churchId]);
+  }, [auditProgress, auditProgressKey, savedLocation, churchId]);
 
   function resetAudit() {
     setAuditStep('list');
@@ -73,9 +76,14 @@ export function AccountabilityPage({ store, userProfile }) {
   const isAdmin = userProfile?.role === 'admin';
   const isManager = userProfile?.role === 'manager';
   const canRunAudit = isAdmin || isManager;
-  const locations = settings?.locations || [];
+  const locations = useMemo(() => settings?.locations || [], [settings]);
   const activeItems = useMemo(() => (items || []).filter(i => i.status !== 'Disposed'), [items]);
 
+  // The location may have been renamed since the audit started, here or on another device.
+  const auditLocation = useMemo(
+    () => followLocation(savedLocation, locations, activeItems, [...auditedIds, ...Object.keys(auditProgress)]),
+    [savedLocation, locations, activeItems, auditedIds, auditProgress],
+  );
   const auditItems = useMemo(() => {
     if (!auditLocation) return [];
     return activeItems.filter(i => i.location === auditLocation);
@@ -135,23 +143,12 @@ export function AccountabilityPage({ store, userProfile }) {
   }
 
   function exportInsuranceCSV() {
-    const rows = [
-      ['Item ID', 'Description', 'Status', 'Location', 'Ministry', 'Condition', 'Purchase Date', 'Purchase Price', 'Estimated Value', 'Warranty Expiry', 'Tags'].join(',')
-    ];
+    const rows = [['Item ID', 'Description', 'Status', 'Location', 'Spot', 'Ministry', 'Condition', 'Purchase Date', 'Purchase Price', 'Estimated Value', 'Warranty Expiry', 'Tags'].join(',')];
     activeItems.forEach(item => {
       rows.push([
-        item.itemId || '',
-        `"${(item.description || '').replace(/"/g, '""')}"`,
-        item.status || '',
-        item.location || '',
-        item.ministry || '',
-        item.condition || '',
-        item.purchaseDate || '',
-        item.purchasePrice != null ? item.purchasePrice : '',
-        item.estimatedValue != null ? item.estimatedValue : '',
-        item.warrantyExpiry || '',
-        `"${(item.tags || []).join(', ')}"`,
-      ].join(','));
+        item.itemId, item.description, item.status, item.location, item.spot, item.ministry, item.condition,
+        item.purchaseDate, item.purchasePrice, item.estimatedValue, item.warrantyExpiry, (item.tags || []).join(', '),
+      ].map(csvCell).join(','));
     });
     const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
@@ -359,7 +356,7 @@ export function AccountabilityPage({ store, userProfile }) {
             {auditItems.length} item{auditItems.length !== 1 ? 's' : ''} expected at this location
           </p>
         )}
-        <button onClick={() => { setAuditProgress({}); setAuditStep('scanning'); }}
+        <button onClick={() => { setAuditProgress({}); setAuditedIds(auditItems.map(i => i._docId)); setAuditStep('scanning'); }}
           disabled={!auditLocation} style={{ ...btnP, width:'100%', opacity:auditLocation ? 1 : 0.5 }}>
           Begin Audit
         </button>

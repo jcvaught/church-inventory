@@ -10,8 +10,8 @@ re-rank it with John before starting #2.
 
 0a. **Inventory hub fixes (COH-018)**: Batches 0–2 shipped 2026-12-24 (Gemini review of Batch 2 owed, quota resets ~12-27); Batch 3 is planned in
    `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Next is Batch 3 (form labels).
-0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: added 2026-12-29; **planned 2026-12-31, not built**:
-   `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch A.
+0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: **Batch A shipped 2026-12-31** (spots, search, renames,
+   small bugs; see CHANGELOG): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch B.
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
    `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name
@@ -229,8 +229,13 @@ category, 19 room + spot pairs once capitalisation is fixed to 17). The nameless
 - Supplies CSV leaves out tags and notes; the printed inventory leaves out notes. Auto-ID is blank for "5* Foot Ladder".
 - Approving a reservation does not recheck conflicts, so two people booking at the same moment can both be approved.
 
-**Owner decided 2026-12-31:** everything above, partial borrowing included, is fixed BEFORE the import. Plan (reviewed by Codex and Gemini,
-not built): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`, batches A to E. Also found: a reservation that fails to save still
+**Fixed by Batch A, 2026-12-31:** notes in search, item order, renames, stale Return/Repair forms, blank descriptions, supply notes, CSV and print
+gaps, blank auto-IDs, unsaved reservations reported as booked. **Found while building, not fixed:** an audit left half done cannot be resumed
+(Begin clears the saved marks); renaming a ministry still changes the list only; past reservations keep a renamed Space's old name; New Reservation with "Repeat"
+ticked and no end date books one date without saying so; "Setup task created." shows even when the task did not save.
+
+**Owner decided 2026-12-31:** everything above, partial borrowing included, is fixed BEFORE the import. Plan (reviewed by Codex and Gemini;
+Batch A shipped): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`, batches A to E. Also found: a reservation that fails to save still
 says "Reservation booked!". Rooms: Security Room = Security Office; FACP stays FACP; Office RR = Office Resource Room = the existing
 "Office Storage Room", to be renamed.
 

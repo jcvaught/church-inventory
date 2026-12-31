@@ -7,6 +7,7 @@ import { Modal } from '../components/primitives/Modal.jsx';
 import { FF } from '../components/primitives/FF.jsx';
 import { Spinner } from '../components/primitives/Spinner.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
+import { findEntry } from '../lib/settingsLists.js';
 import { UndoToast } from '../components/primitives/UndoToast.jsx';
 import { EmojiIcon } from '../components/primitives/EmojiIcon.jsx';
 import { getPerson, makeRef, expiryStatus } from '../lib/people.js';
@@ -48,9 +49,11 @@ const NOTIF_EVENTS = [
 ];
 
 export function SettingsPage({ store, userProfile, subscription, user, canAdd, deleteAccount }) {
-  const { settings, config, users, accessPeople, accessRecords, rooms, items, updateSettings, updateConfig, updateChurchCode, updateUser, removeUser, submitSuggestion, loadSuggestions, addRoom, updateRoom, deleteRoom } = store;
+  const { settings, config, users, accessPeople, accessRecords, rooms, items, updateSettings, addListEntry, removeListEntry, renameListEntry, updateConfig, updateChurchCode, updateUser, removeUser, submitSuggestion, loadSuggestions, addRoom, updateRoom, deleteRoom } = store;
   const isMobile = useContext(MobileCtx);
-  const [editList, setEditList] = useState(null); // { key, title, items }
+  const [editList, setEditList] = useState(null); // { key, title }
+  const [listBusy, setListBusy] = useState(false);
+  const [listNote, setListNote] = useState("");
   const [newItem, setNewItem] = useState("");
   const [editingItem, setEditingItem] = useState(null); // original value being edited
   const [editingValue, setEditingValue] = useState("");
@@ -247,33 +250,45 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
 
   if (!settings || !config) return <Spinner />;
 
+  // The editor shows the live list, so it can never save back an out-of-date copy.
+  const listItems = (editList && settings[editList.key]) || [];
   function openListEditor(key, title) {
-    setEditList({ key, title, items: [...(settings[key] || [])] });
+    setEditList({ key, title });
     setNewItem("");
+    setListNote("");
   }
-  function addToList() {
-    if (!newItem.trim() || editList.items.map(i => i.toLowerCase()).includes(newItem.trim().toLowerCase())) return;
-    const updated = [...editList.items, newItem.trim()];
-    setEditList({ ...editList, items: updated });
-    updateSettings({ [editList.key]: updated });
-    setNewItem("");
+  async function runListEdit(work) {
+    if (listBusy) return false;
+    setListBusy(true);
+    setListNote("");
+    try { return await work(); } finally { setListBusy(false); }
   }
-  function removeFromList(item) {
-    const updated = editList.items.filter(i => i !== item);
-    setEditList({ ...editList, items: updated });
-    updateSettings({ [editList.key]: updated });
+  async function addToList() {
+    const entry = newItem.trim();
+    if (!entry) return;
+    if (findEntry(listItems, entry)) { setListNote(`"${findEntry(listItems, entry)}" is already in the list.`); return; }
+    if (await runListEdit(() => addListEntry(editList.key, entry))) setNewItem("");
   }
-
-  function saveEditingItem() {
+  async function removeFromList(item) {
+    if (await runListEdit(() => removeListEntry(editList.key, item))) setListNote(`"${item}" removed.`);
+  }
+  async function saveEditingItem() {
+    const from = editingItem;
     const trimmed = editingValue.trim();
-    if (!trimmed || trimmed === editingItem) { setEditingItem(null); return; }
-    if (editList.items.filter(i => i !== editingItem).map(i => i.toLowerCase()).includes(trimmed.toLowerCase())) {
-      setEditingItem(null); return;
+    if (!trimmed || trimmed === from) { setEditingItem(null); return; }
+    const existing = findEntry(listItems, trimmed, from);
+    if (existing) {
+      if (editList.key === 'ministries') { setListNote(`"${existing}" is already in the list.`); return; }
+      if (!await confirm({
+        title: `Combine with "${existing}"?`,
+        message: `"${existing}" is already in the list. Every item, supply and space using "${from}" will change to "${existing}", and "${from}" will be removed. This cannot be undone.`,
+        confirmLabel: 'Combine',
+      })) return;
     }
-    const updated = editList.items.map(i => i === editingItem ? trimmed : i);
-    setEditList({ ...editList, items: updated });
-    updateSettings({ [editList.key]: updated });
+    const done = await runListEdit(() => renameListEntry(editList.key, from, trimmed));
+    if (!done) return;
     setEditingItem(null);
+    setListNote(`"${from}" is now "${done.to}".${done.count ? ` ${done.count} record${done.count === 1 ? '' : 's'} updated.` : ''}`);
   }
   async function handleChangeCode() {
     const code = newCode.trim().toUpperCase();
@@ -1831,11 +1846,8 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
                     defaultTeardownMinutes: roomForm.defaultTeardownMinutes ? parseInt(roomForm.defaultTeardownMinutes, 10) : 0,
                     bookingPolicy: roomForm.bookingPolicy === 'open' ? 'open' : 'request',
                   };
-                  if (editRoomId) {
-                    await updateRoom(editRoomId, payload);
-                  } else {
-                    await addRoom(payload);
-                  }
+                  const saved = editRoomId ? await updateRoom(editRoomId, payload) : await addRoom(payload);
+                  if (!saved) return; // the store already said why; keep the form
                   setEditRoomId(null);
                   setRoomForm(EMPTY_ROOM_FORM);
                   setRoomPhotoFile(null);
@@ -1882,7 +1894,7 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
                       danger: true,
                     });
                     if (!ok) return;
-                    await updateRoom(r._docId, { active:false });
+                    if (!await updateRoom(r._docId, { active:false })) return;
                     setUndo({ message: `"${r.name}" archived.`, onUndo: () => updateRoom(r._docId, { active:true }) });
                   }} style={{ background:"none", border:"none", color:B.red, cursor:"pointer", fontSize:13, fontWeight:600, padding:"4px 8px" }}>Archive</button>
               }
@@ -1896,28 +1908,30 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
         {editList && <>
           <div style={{ display:"flex", gap:8, marginBottom:16 }}>
             <input style={{...inp, flex:1}} value={newItem} onChange={e=>setNewItem(e.target.value)} placeholder={`Add new ${editList.title.toLowerCase().slice(0,-1)}...`} onKeyDown={e=>e.key==="Enter"&&addToList()}/>
-            <button onClick={addToList} disabled={!newItem.trim()} style={{ ...btnP, opacity:newItem.trim()?1:.5 }}>Add</button>
+            <button onClick={addToList} disabled={listBusy||!newItem.trim()} style={{ ...btnP, opacity:(newItem.trim()&&!listBusy)?1:.5 }}>Add</button>
           </div>
+          {(editList.key === 'locations' || editList.key === 'tags') && <p style={{ fontSize:12, color:B.textMid, margin:"-6px 0 12px" }}>Renaming one also updates everything that uses it.</p>}
+          {listNote && <p role="status" style={{ fontSize:13, color:B.teal, fontWeight:600, margin:"0 0 12px" }}>{listNote}</p>}
           <div style={{ display:"flex", flexDirection:"column", gap:6, maxHeight:400, overflowY:"auto" }}>
-            {editList.items.map(item => (
+            {listItems.map(item => (
               <div key={item} style={{ display:"flex", alignItems:"center", gap:8, padding:"6px 10px 6px 14px", borderRadius:8, background:B.warmGray }}>
                 {editingItem === item ? (
                   <>
                     <input autoFocus style={{...inp, flex:1, padding:"5px 10px", fontSize:14}} value={editingValue} onChange={e=>setEditingValue(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter") saveEditingItem(); if(e.key==="Escape") setEditingItem(null); }}/>
-                    <button onClick={saveEditingItem} style={{ ...btnP, padding:"5px 12px", fontSize:12 }}>Save</button>
-                    <button onClick={()=>setEditingItem(null)} style={{ ...btnS, padding:"5px 12px", fontSize:12 }}>Cancel</button>
+                    <button onClick={saveEditingItem} disabled={listBusy} style={{ ...btnP, padding:"5px 12px", fontSize:12, opacity:listBusy?.5:1 }}>{listBusy ? "Saving…" : "Save"}</button>
+                    <button disabled={listBusy} onClick={()=>setEditingItem(null)} style={{ ...btnS, padding:"5px 12px", fontSize:12 }}>Cancel</button>
                   </>
                 ) : (
                   <>
                     <span style={{ flex:1, fontSize:14 }}>{item}</span>
-                    <button onClick={()=>{ setEditingItem(item); setEditingValue(item); }} style={{ background:"none", border:"none", color:B.teal, cursor:"pointer", fontSize:13, padding:"2px 6px", fontWeight:600 }}>Edit</button>
-                    <button onClick={()=>removeFromList(item)} style={{ background:"none", border:"none", color:B.red, cursor:"pointer", fontSize:16, padding:"2px 6px" }}>&times;</button>
+                    <button disabled={listBusy} onClick={()=>{ setEditingItem(item); setEditingValue(item); }} style={{ background:"none", border:"none", color:B.teal, cursor:"pointer", fontSize:13, padding:"2px 6px", fontWeight:600 }}>Edit</button>
+                    <button disabled={listBusy} aria-label={`Remove ${item}`} onClick={()=>removeFromList(item)} style={{ background:"none", border:"none", color:B.red, cursor:"pointer", fontSize:16, padding:"2px 6px" }}>&times;</button>
                   </>
                 )}
               </div>
             ))}
           </div>
-          {editList.items.length === 0 && <p style={{ color:B.textLight, fontSize:14, textAlign:"center", padding:20 }}>No items yet. Add some above.</p>}
+          {listItems.length === 0 && <p style={{ color:B.textLight, fontSize:14, textAlign:"center", padding:20 }}>No items yet. Add some above.</p>}
         </>}
       </Modal>
       <ConfirmHost />

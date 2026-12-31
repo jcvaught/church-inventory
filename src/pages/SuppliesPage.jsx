@@ -10,27 +10,14 @@ import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportSuppliesCSV } from '../utils/csv.js';
 import { parseMinQuantity } from '../lib/itemTransitions.js';
-import { matchesSearch, liveFilter, locationForSpace } from '../lib/inventoryView.js';
+import { matchesSearch, liveFilter, locationForSpace, generateId, canonicalSpot, placeText, changedPlace } from '../lib/inventoryView.js';
+import { SpotField } from '../components/SpotField.jsx';
 import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { canManageSupply } from '../utils/roleHelpers.js';
 
-function generateId(description, existingIds) {
-  const skip = new Set(['a','an','the','of','in','for','and','or','to']);
-  const words = description.trim().split(/\s+/).filter(w => !skip.has(w.toLowerCase()));
-  if (!words.length) return '';
-  const prefix = words[0].replace(/[^a-zA-Z0-9]/g, '').slice(0, 3).toUpperCase();
-  if (prefix.length < 2) return '';
-  const re = new RegExp('^' + prefix + '-(\\d+)$', 'i');
-  let max = 0;
-  for (const id of existingIds) {
-    const m = String(id).match(re);
-    if (m) max = Math.max(max, parseInt(m[1], 10));
-  }
-  return prefix + '-' + String(max + 1).padStart(3, '0');
-}
-
 export function SuppliesPage({ store, userProfile }) {
-  const { supplies, settings, items, rooms, addSupply, moveSupplyToItem, updateSupply, useSupply, restockSupply, deleteSupply, updateSettings } = store;
+  const { supplies, settings, items, rooms, addSupply, moveSupplyToItem, updateSupply, useSupply, restockSupply, deleteSupply, addListEntry } = store;
+  const records = useMemo(() => [...items, ...supplies], [items, supplies]); // IDs and spots are shared by both lists
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const isMobile = useContext(MobileCtx);
 
@@ -38,7 +25,7 @@ export function SuppliesPage({ store, userProfile }) {
   const [showLowOnly, setShowLowOnly] = useState(false);
   const [savedLocationFilter, setLocationFilter] = useState(() => localStorage.getItem("sup_locationFilter") || "");
   const [savedSpaceFilter, setSpaceFilter] = useState(() => localStorage.getItem("sup_spaceFilter") || "");
-  const [sortBy, setSortBy] = useState(() => localStorage.getItem("sup_sortBy") || "default");
+  const [sortBy, setSortBy] = useState(() => localStorage.getItem("sup_sortBy") === "za" ? "za" : "az");
 
   // Modals
   const [showAdd, setShowAdd] = useState(false);
@@ -55,15 +42,15 @@ export function SuppliesPage({ store, userProfile }) {
   const detailGone = !!openedDetail && !supplies.some(s => s._docId === openedDetail._docId);
 
   // Forms
-  const emptySupply = { supplyId:"", description:"", location:"", roomDocId:"", roomName:"", ministry:"", quantity:0, minQuantity:5, unit:"each", tags:[] };
+  const emptySupply = { supplyId:"", description:"", location:"", spot:"", notes:"", roomDocId:"", roomName:"", ministry:"", quantity:0, minQuantity:5, unit:"each", tags:[] };
 
   function toggleSupTag(form, setForm, tag) {
     setForm(prev => ({ ...prev, tags: prev.tags.includes(tag) ? prev.tags.filter(t => t !== tag) : [...prev.tags, tag] }));
   }
-  function addNewTag(setForm) {
+  async function addNewTag(setForm) {
     const tag = newTagInput.trim();
     if (!tag || tagOptions.map(t => t.toLowerCase()).includes(tag.toLowerCase())) return;
-    updateSettings({ tags: [...tagOptions, tag] });
+    if (!await addListEntry('tags', tag)) return; // the store already said why
     setForm(prev => ({ ...prev, tags: [...prev.tags, tag] }));
     setNewTagInput("");
   }
@@ -125,7 +112,7 @@ export function SuppliesPage({ store, userProfile }) {
         const desc = result.data.description;
         setSupForm(f => {
           const u = { ...f, description: desc };
-          if (!supIdTouched) u.supplyId = generateId(desc, supplies.map(s => s.supplyId));
+          if (!supIdTouched) u.supplyId = generateId(desc, records);
           return u;
         });
       } else {
@@ -148,9 +135,7 @@ export function SuppliesPage({ store, userProfile }) {
       if (spaceFilter && (s.roomDocId || "") !== spaceFilter) return false;
       return true;
     });
-    if (sortBy === "az") out.sort((a, b) => (a.description || "").localeCompare(b.description || ""));
-    else if (sortBy === "za") out.sort((a, b) => (b.description || "").localeCompare(a.description || ""));
-    return out;
+    return sortBy === "za" ? out.reverse() : out; // the store already sorts A–Z
   }, [supplies, search, showLowOnly, tagFilter, locationFilter, spaceFilter, sortBy]);
 
   const lowCount = supplies.filter(s => s.quantity <= s.minQuantity).length;
@@ -168,13 +153,15 @@ export function SuppliesPage({ store, userProfile }) {
       supplyId: supForm.supplyId.trim(),
       description: supForm.description.trim(),
       location: supForm.location,
+      spot: canonicalSpot(supForm.spot, records, supForm.location),
       roomDocId: supForm.roomDocId || "",
       roomName: supForm.roomName || "",
       ministry: supForm.ministry,
       quantity: Number(supForm.quantity) || 0,
       minQuantity: parseMinQuantity(supForm.minQuantity),
       unit: supForm.unit || "each",
-      tags: supForm.tags || []
+      tags: supForm.tags || [],
+      notes: supForm.notes.trim()
     }, userId, userName);
     if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setShowAdd(false);
@@ -190,17 +177,19 @@ export function SuppliesPage({ store, userProfile }) {
     if (Number(editSupForm.minQuantity) < 0) { flashError("Minimum quantity cannot be negative."); return; }
     if (isAdmin && Number(editSupForm.quantity) < 0) { flashError("Quantity cannot be negative."); return; }
     setSaving(true);
-    const updates = {
+    const updates = changedPlace({
       supplyId: showEditSupply.supplyId,
       description: editSupForm.description.trim(),
       location: editSupForm.location,
+      spot: canonicalSpot(editSupForm.spot, records, editSupForm.location, [showEditSupply._docId]),
       roomDocId: editSupForm.roomDocId || "",
       roomName: editSupForm.roomName || "",
       ministry: editSupForm.ministry,
       minQuantity: parseMinQuantity(editSupForm.minQuantity),
       unit: editSupForm.unit || "each",
-      tags: editSupForm.tags || []
-    };
+      tags: editSupForm.tags || [],
+      notes: editSupForm.notes.trim()
+    }, showEditSupply);
     // Only a changed count is written: sending the opened one back would undo stock
     // used or added by someone else while this form was open.
     const counted = Number(editSupForm.quantity) || 0;
@@ -274,7 +263,7 @@ export function SuppliesPage({ store, userProfile }) {
   }
 
   function openEdit(s) {
-    setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity??5, unit:s.unit||"each", tags:s.tags||[] });
+    setEditSupForm({ supplyId:s.supplyId, description:s.description, location:s.location||"", spot:s.spot||"", notes:s.notes||"", roomDocId:s.roomDocId||"", roomName:s.roomName||"", ministry:s.ministry||"", quantity:s.quantity, minQuantity:s.minQuantity??5, unit:s.unit||"each", tags:s.tags||[] });
     setShowEditSupply(s);
   }
   function openUse(s) { setUseForm({ qty:"1", purpose:"" }); setShowUse(s); }
@@ -352,7 +341,7 @@ export function SuppliesPage({ store, userProfile }) {
           <input
             style={{...inp, paddingLeft:36}}
             aria-label="Search supplies"
-            placeholder="Search by name, ID, location, space, or tag..."
+            placeholder="Search by name, ID, place, tag, or notes..."
             value={search} onChange={e=>setSearch(e.target.value)}
           />
           <span aria-hidden="true" style={{ position:"absolute", left:12, top:"50%", transform:"translateY(-50%)", fontSize:14, color:B.textLight }}>🔍</span>
@@ -369,7 +358,6 @@ export function SuppliesPage({ store, userProfile }) {
             </select>
           )}
           <select aria-label="Sort supplies" style={{ ...inp, flex:1, minWidth:140 }} value={sortBy} onChange={e=>setSortBy(e.target.value)}>
-            <option value="default">Sort: Default</option>
             <option value="az">Sort: Name (A–Z)</option>
             <option value="za">Sort: Name (Z–A)</option>
           </select>
@@ -418,7 +406,7 @@ export function SuppliesPage({ store, userProfile }) {
                     <button type="button" style={{ display:"block", padding:0, border:"none", background:"none", cursor:"pointer", textAlign:"left", fontFamily:"inherit", fontWeight:600, fontSize:14, color:B.navy, overflowWrap:"anywhere" }}>{s.description || "Unnamed"}</button>
                     <div style={{ fontSize:12, color:B.textLight, display:"flex", flexWrap:"wrap", gap:8, marginTop:2 }}>
                       <span style={{ fontFamily:"monospace", letterSpacing:1 }}>{s.supplyId}</span>
-                      {s.location && <span>📍 {s.location}</span>}
+                      {placeText(s) && <span>📍 {placeText(s)}</span>}
                     </div>
                   </div>
                   {isLow && (
@@ -454,7 +442,7 @@ export function SuppliesPage({ store, userProfile }) {
       {/* ═══ ADD SUPPLY MODAL ═══ */}
       <Modal open={showAdd} onClose={()=>{ setShowAdd(false); setSupForm(emptySupply); setSupIdTouched(false); setPhotoPreview(null); }} title="Add New Supply">
         <FF label="Description">
-          <input style={inp} value={supForm.description} onChange={e=>{const d=e.target.value;setSupForm(f=>{const u={...f,description:d};if(!supIdTouched)u.supplyId=generateId(d,supplies.map(s=>s.supplyId));return u;});}} placeholder="e.g. AA Batteries" autoFocus/>
+          <input style={inp} value={supForm.description} onChange={e=>{const d=e.target.value;setSupForm(f=>{const u={...f,description:d};if(!supIdTouched)u.supplyId=generateId(d,records);return u;});}} placeholder="e.g. AA Batteries" autoFocus/>
           <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap", marginTop:8 }}>
             <PhotoPicker id="photo-sup-add" label={identifying ? "Identifying…" : "✨ Identify Item"} disabled={identifying} onFile={f=>{setPhotoPreview(URL.createObjectURL(f));handleIdentify(f);}} />
           </div>
@@ -462,7 +450,7 @@ export function SuppliesPage({ store, userProfile }) {
         </FF>
         <FF label="Supply ID"><input style={{...inp, fontFamily:"monospace", letterSpacing:1}} value={supForm.supplyId} onChange={e=>{setSupIdTouched(true);setSupForm({...supForm,supplyId:e.target.value.toUpperCase()});}} placeholder="Auto-filled from description"/></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-          <FF label="Location"><select style={inp} value={supForm.location} onChange={e=>setSupForm({...supForm, location:e.target.value})}>
+          <FF label="Location"><select style={inp} value={supForm.location} onChange={e=>setSupForm({...supForm, location:e.target.value, spot:supForm.location?"":supForm.spot})}>
             <option value="">— Select —</option>
             {locations.map(l => <option key={l} value={l}>{l}</option>)}
           </select></FF>
@@ -471,6 +459,7 @@ export function SuppliesPage({ store, userProfile }) {
             {ministries.map(m => <option key={m} value={m}>{m}</option>)}
           </select></FF>
         </div>
+        <SpotField value={supForm.spot} onChange={spot=>setSupForm(f=>({...f, spot}))} location={supForm.location} records={records} />
         {activeRooms.length > 0 && (
           <FF label="Space (optional)">
             <select style={inp} value={supForm.roomDocId} onChange={e=>handleSelectSpace(setSupForm, e.target.value)}>
@@ -501,6 +490,7 @@ export function SuppliesPage({ store, userProfile }) {
             <button type="button" onClick={()=>addNewTag(setSupForm)} style={{ ...btnS, padding:"5px 12px", fontSize:12, whiteSpace:"nowrap" }}>+ Add</button>
           </div>
         </FF>
+        <FF label="Notes"><textarea style={{...inp, minHeight:60, resize:"vertical"}} value={supForm.notes} onChange={e=>setSupForm({...supForm, notes:e.target.value})} placeholder="Optional notes..."/></FF>
         <button onClick={handleAdd} disabled={saving||!supForm.supplyId.trim()||!supForm.description.trim()} style={{ ...btnP, width:"100%", opacity:(saving||!supForm.supplyId.trim()||!supForm.description.trim())?.5:1, marginTop:4 }}>
           {saving ? "Saving..." : "Add Supply"}
         </button>
@@ -510,7 +500,7 @@ export function SuppliesPage({ store, userProfile }) {
       <Modal open={!!showEditSupply} onClose={()=>setShowEditSupply(null)} title={`Edit Supply: ${showEditSupply?.supplyId||""}`}>
         <FF label="Description"><input style={inp} value={editSupForm.description} onChange={e=>setEditSupForm({...editSupForm, description:e.target.value})} placeholder="e.g. AA Batteries"/></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
-          <FF label="Location"><select style={inp} value={editSupForm.location} onChange={e=>setEditSupForm({...editSupForm, location:e.target.value})}>
+          <FF label="Location"><select style={inp} value={editSupForm.location} onChange={e=>setEditSupForm({...editSupForm, location:e.target.value, spot:editSupForm.location?"":editSupForm.spot})}>
             <option value="">— Select —</option>
             {locations.map(l => <option key={l} value={l}>{l}</option>)}
           </select></FF>
@@ -519,6 +509,7 @@ export function SuppliesPage({ store, userProfile }) {
             {ministries.map(m => <option key={m} value={m}>{m}</option>)}
           </select></FF>
         </div>
+        <SpotField value={editSupForm.spot} onChange={spot=>setEditSupForm(f=>({...f, spot}))} location={editSupForm.location} records={records} />
         {activeRooms.length > 0 && (
           <FF label="Space (optional)">
             <select style={inp} value={editSupForm.roomDocId} onChange={e=>handleSelectSpace(setEditSupForm, e.target.value)}>
@@ -553,11 +544,12 @@ export function SuppliesPage({ store, userProfile }) {
             <button type="button" onClick={()=>addNewTag(setEditSupForm)} style={{ ...btnS, padding:"5px 12px", fontSize:12, whiteSpace:"nowrap" }}>+ Add</button>
           </div>
         </FF>
+        <FF label="Notes"><textarea style={{...inp, minHeight:60, resize:"vertical"}} value={editSupForm.notes} onChange={e=>setEditSupForm({...editSupForm, notes:e.target.value})} placeholder="Optional notes..."/></FF>
         <button onClick={handleEditSupply} disabled={saving||!editSupForm.description.trim()} style={{ ...btnP, width:"100%", opacity:(saving||!editSupForm.description.trim())?.5:1, marginTop:4 }}>
           {saving ? "Saving..." : "Save Changes"}
         </button>
         {isAdmin && (
-          <button type="button" onClick={()=>{ const autoId = generateId(showEditSupply.description||"", items.map(i=>i.itemId)); setShowEditSupply(null); setMoveItemForm({ itemId:autoId, notes:"" }); setShowMoveToItem(showEditSupply); }} style={{ background:"none", border:"none", color:B.textLight, fontSize:12, cursor:"pointer", width:"100%", marginTop:8, fontFamily:f1 }}>
+          <button type="button" onClick={()=>{ const autoId = generateId(showEditSupply.description||"", records); setShowEditSupply(null); setMoveItemForm({ itemId:autoId, notes:"" }); setShowMoveToItem(showEditSupply); }} style={{ background:"none", border:"none", color:B.textLight, fontSize:12, cursor:"pointer", width:"100%", marginTop:8, fontFamily:f1 }}>
             Move to Inventory →
           </button>
         )}
@@ -566,7 +558,7 @@ export function SuppliesPage({ store, userProfile }) {
       {/* ═══ MOVE TO INVENTORY MODAL ═══ */}
       <Modal open={!!showMoveToItem} onClose={()=>setShowMoveToItem(null)} title={`Move to Inventory: ${showMoveToItem?.description||""}`}>
         <p style={{ fontSize:13, color:B.textMid, marginBottom:16 }}>
-          Description, location, ministry, and tags will carry over. The supply record will be permanently deleted.
+          Description, location, spot, ministry, tags, and notes will carry over. The supply record will be permanently deleted.
         </p>
         <FF label="Item ID" required>
           <input style={{...inp, fontFamily:"monospace", letterSpacing:1}} value={moveItemForm.itemId} onChange={e=>setMoveItemForm({...moveItemForm, itemId:e.target.value.toUpperCase()})} placeholder="Auto-filled from description" autoFocus/>
@@ -634,6 +626,7 @@ export function SuppliesPage({ store, userProfile }) {
               <StockBar quantity={s.quantity || 0} minQuantity={s.minQuantity ?? 5} />
               <div style={{ marginTop:16, display:"flex", flexDirection:"column", gap:8 }}>
                 {s.location && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Location</span><span style={{ color:B.textDark }}>{s.location}</span></div>}
+                {s.spot && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Spot</span><span style={{ color:B.textDark }}>{s.spot}</span></div>}
                 {s.roomName && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Space</span><span style={{ color:B.textDark }}>🏛️ {s.roomName}</span></div>}
                 {s.ministry && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Ministry</span><span style={{ color:B.textDark }}>{s.ministry}</span></div>}
                 {s.notes && <div style={{ display:"flex", gap:8, fontSize:13 }}><span style={{ color:B.textLight, minWidth:80, fontFamily:f1, fontWeight:600 }}>Notes</span><span style={{ color:B.textDark }}>{s.notes}</span></div>}

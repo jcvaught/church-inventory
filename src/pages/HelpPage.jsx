@@ -322,6 +322,7 @@ export function HelpPage({ onBack }) {
                 'Description — what the item is (fill this first)',
                 'Item ID — auto-filled from the description as you type (e.g. "Wireless Microphone" → MIC-001). Edit it if you want something different.',
                 'Location — where it lives when not in use',
+                'Spot (optional) — where inside that location, e.g. "Metal Cabinet Two". Spots already used there are suggested as you type.',
                 'Space (optional) — link the item to a reservable room (appears once you\'ve set up Spaces). Lets you filter inventory by room, see a per-room item count in Manage Spaces, and have the item suggested when someone books that room for an event.',
                 'Ministry — which ministry owns or uses it',
                 'Status — Available, Checked Out, In Use, Under Repair, or Disposed',
@@ -346,14 +347,14 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="Search, filter, and keyboard shortcuts">
               <UL items={[
-                'Search by description, ID, location, space, or tags using the search bar (press / to focus)',
-                'Filter by status, location, space, or ministry using the dropdowns',
+                'Search by description, ID, location, spot, space, tags, or notes using the search bar (press / to focus)',
+                'Filter by status, location, space, ministry, or tag using the dropdowns',
                 'N — open Add Item modal (admin/manager, no modal open)',
                 '/ — focus the search input',
                 'Esc — close the top window, or leave Select mode when no window is open',
                 'Tab and Enter — move to an item in the list and open it',
               ]} />
-              <P>Your filters are remembered on this device. If a location, space, or ministry you filtered by is later removed, that filter goes back to All.</P>
+              <P>Your filters are remembered on this device. If a location, space, ministry, or tag you filtered by is later renamed or removed, that filter goes back to All.</P>
             </Accordion>
 
             <Accordion title="Duplicating an item">
@@ -366,7 +367,7 @@ export function HelpPage({ onBack }) {
               <UL items={[
                 'Bulk Checkout — checks out all selected Available items (skips others with a warning)',
                 'Bulk Return — returns all selected checked-out items (single condition prompt)',
-                'Bulk Location — moves all selected items to a new location',
+                'Bulk Location — moves all selected items to a new location, with an optional spot (left blank, the old spot is cleared)',
                 'Bulk Export — exports selected items to CSV',
               ]} />
               <Note>Checkout, Return, and Location actions each show a confirmation dialog before executing.</Note>
@@ -396,7 +397,8 @@ export function HelpPage({ onBack }) {
               <UL items={[
                 'Description — fill this first; the Supply ID auto-fills as you type (e.g. "AA Batteries" → AAB-001)',
                 'Supply ID — auto-generated, editable if you want something different',
-                'Location, ministry',
+                'Location, ministry, and an optional spot (e.g. "Metal Cabinet Two")',
+                'Notes — free-form text',
                 'Current quantity + unit (e.g. "48 rolls")',
                 'Low-stock threshold — highlighted when quantity falls at or below this number',
                 'Tags — for filtering; type a new tag name and click + Add to create one on the spot',
@@ -416,7 +418,7 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Editing a supply">
-              <P>Click <strong>Edit</strong> on any supply card (admins and managers) to update its description, location, ministry, minimum quantity, unit, and tags.</P>
+              <P>Click <strong>Edit</strong> on any supply card (admins and managers) to update its description, location, spot, ministry, minimum quantity, unit, tags, and notes.</P>
               <P><RoleTag role="admin" /> Admins also see a <strong>Current Quantity</strong> field in the edit modal to correct a counting mistake without creating a misleading use or restock entry.</P>
             </Accordion>
 
@@ -426,7 +428,7 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Finding, filtering, and sorting supplies">
-              <P>Use the search box to find a supply by description, Supply ID, location, space, or tag. Below it, the <strong>location</strong> dropdown narrows the list to a single location, and the <strong>sort</strong> dropdown reorders supplies alphabetically (A–Z or Z–A) or back to the default order.</P>
+              <P>Use the search box to find a supply by description, Supply ID, location, spot, space, tag, or notes. Below it, the <strong>location</strong> dropdown narrows the list to a single location, and the <strong>sort</strong> dropdown orders supplies A–Z or Z–A.</P>
               <Tip>Your location filter and sort choice are remembered on this device, so the Supplies page opens the way you left it.</Tip>
             </Accordion>
 
@@ -1034,7 +1036,9 @@ export function HelpPage({ onBack }) {
           <Section id="settings" icon="⚙️" title="Settings & Billing">
 
             <Accordion title="Locations, Ministries, and Tags" defaultOpen>
-              <P>Manage these dropdown lists in Settings. Admins and managers can add and remove entries. Changes take effect immediately across the app.</P>
+              <P>Manage these dropdown lists in Settings. Admins and managers can add, rename, and remove entries. Changes take effect immediately across the app.</P>
+              <P>Renaming a <strong>location</strong> or <strong>tag</strong> also updates every item, supply, and space that uses it. Rename it to an entry that already exists and the two are combined, after a confirmation. If a rename is interrupted, both names stay in the list: run the same rename again to finish it.</P>
+              <P>A location or tag that is still in use can't be removed. You'll see how many items and supplies use it. Renaming a ministry changes the list only.</P>
             </Accordion>
 
             <Accordion title="Spaces (rooms you can reserve)">

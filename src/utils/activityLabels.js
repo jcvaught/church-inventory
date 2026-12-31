@@ -8,6 +8,7 @@ export const actionLabels = {
   signup_job: 'Signed Up for Job', withdraw_job: 'Withdrew from Job', admin_remove_job: 'Removed from Job (Admin)',
   post_announcement: 'Announcement Posted', update_announcement: 'Announcement Updated', delete_announcement: 'Announcement Deleted',
   add_task: 'Task Created', update_task: 'Task Updated', complete_task: 'Task Completed', delete_task: 'Task Deleted',
+  rename_entry: 'Renamed in Settings',
   create_template: 'Template Created', delete_template: 'Template Deleted',
 };
 
@@ -19,6 +20,7 @@ export const actionIcons = {
   signup_job: '✅', withdraw_job: '↩️', admin_remove_job: '🚫',
   post_announcement: '📢', update_announcement: '✏️', delete_announcement: '🗑️',
   add_task: '➕', update_task: '✏️', complete_task: '✅', delete_task: '🗑️',
+  rename_entry: '✏️',
   create_template: '📋', delete_template: '🗑️',
 };
 
@@ -30,5 +32,6 @@ export const actionColors = {
   signup_job: B.teal, withdraw_job: '#96750E', admin_remove_job: B.red,
   post_announcement: '#7C3AED', update_announcement: B.navy, delete_announcement: B.red,
   add_task: B.teal, update_task: B.navy, complete_task: B.teal, delete_task: B.red,
+  rename_entry: B.navy,
   create_template: B.navy, delete_template: B.red,
 };
