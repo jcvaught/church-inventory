@@ -10,8 +10,8 @@ re-rank it with John before starting #2.
 
 0a. **Inventory hub fixes (COH-018)**: Batches 0–2 shipped 2026-12-24 (Gemini review of Batch 2 owed, quota resets ~12-27); Batch 3 is planned in
    `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Next is Batch 3 (form labels).
-0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: added 2026-12-29; pre-import review
-   2026-12-31, not planned or started. See "Inventory Hub (COH-020)" below.
+0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: added 2026-12-29; **planned 2026-12-31, not built**:
+   `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch A.
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
    `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name
@@ -229,17 +229,11 @@ category, 19 room + spot pairs once capitalisation is fixed to 17). The nameless
 - Supplies CSV leaves out tags and notes; the printed inventory leaves out notes. Auto-ID is blank for "5* Foot Ladder".
 - Approving a reservation does not recheck conflicts, so two people booking at the same moment can both be approved.
 
-**Proposed order (Claude's; owner has not agreed yet; it changes the "after 1-4" order above)**
-1. Before import: item quantity (stored, shown, exported), Spot on both, search over spot + notes, "not counted" supplies and
-   optional low-stock alerts, Items A-Z + tag filter, supply notes, location rename that updates records, managers can move
-   Item <-> Supply keeping the count, plus the small bugs above.
-2. Import: fixed document IDs per row so a re-run cannot duplicate, an import tag, undo only for untouched records, add the
-   rooms and categories to Settings, dry-run split to the owner first.
-3. Right after: partial checkout. Until then, checking out 10 of the 44 chairs marks all 44 as out. Lean: a map of loans on the
-   item document, because a browser Firestore transaction cannot query a subcollection (Codex preferred a subcollection).
-   Older open tabs can still overwrite an item under the current rules; the plan must cover that.
+**Owner decided 2026-12-31:** everything above, partial borrowing included, is fixed BEFORE the import. Plan (reviewed by Codex and Gemini,
+not built): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`, batches A to E. Also found: a reservation that fails to save still
+says "Reservation booked!". Rooms: Security Room = Security Office; FACP stays FACP; Office RR = Office Resource Room.
 
-**Sheet questions for Reuben/owner:** is Security Room = Security Office; full names for FACP and Office RR; "Screens?", "DAV 107",
+**Sheet questions for Reuben/owner:** "Screens?", "DAV 107",
 "Option-Lamp"; "Extension Cords" vs "Extenstion Cords" (different rooms); "Assorted Hardware Box" vs "Boxes"; "1 Corinthians 13:18"
 (the chapter ends at verse 13); categories for Capped PVC Storage Tube, Hayward Replacment Cartridge, Mounting Box, Plastic Bracket;
 whether iPads, video cameras and walkie talkies are tracked one by one. Spelling fixes (about 20 names) can happen in the import.

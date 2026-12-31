@@ -21,6 +21,13 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ## Active Tasks
 
+### COH-020 — Inventory quantities, spots, uncounted supplies, and FXCC's sheet import
+
+- Status: **Ready** (plan reviewed by Codex + Gemini 2026-12-31; waiting for the owner's go-ahead to build). Next: Batch A.
+- Plan: `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Owner: Claude · Reviewers: Codex, Gemini.
+- Scope: Items, Supplies, Reservations, Coordination, Dashboard, Insights, Accountability, Settings lists, `itemTransitions.js`, both `attention.js`.
+  No rules change. The import writes production data and needs its own yes.
+
 ### COH-019 — Calendar feed returns 500 (missing `workItems.dueDate` index)
 
 - Status: **Deployed 2026-12-27** (`2e0a2d2`; indexes + rules). Direct queries and the subscriber's feed verified (200, event count matches). Plan reviewed by Codex + Gemini, diff by Codex.
