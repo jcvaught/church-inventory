@@ -10,8 +10,8 @@ re-rank it with John before starting #2.
 
 0a. **Inventory hub fixes (COH-018)**: Batches 0–2 shipped 2026-12-24 (Gemini review of Batch 2 owed, quota resets ~12-27); Batch 3 is planned in
    `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Next is Batch 3 (form labels).
-0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: added 2026-12-29, not planned or
-   started. See "Inventory Hub (COH-020)" below.
+0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: added 2026-12-29; pre-import review
+   2026-12-31, not planned or started. See "Inventory Hub (COH-020)" below.
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
    `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name
@@ -206,6 +206,43 @@ location into one field. The rest below is Claude's proposal, for the plan to se
    - Before import: Reuben finishes the Security Room; one row there has a quantity and no name; "Screens?" needs a name;
      is "Security Room" the existing "Security Office" location?
    - Make Reuben a manager (currently role `user`, who cannot add items or supplies). Not done yet.
+
+### Pre-import review, 2026-12-31 (Claude, Codex, Gemini)
+
+Method: the live sheet was loaded into the emulator with today's fields and the real screens were driven; Codex and
+Gemini reviewed the code. No app code changed. The sheet is now **299 rows** (78 with no quantity, 94 above 1, 4 with no
+category, 19 room + spot pairs once capitalisation is fixed to 17). The nameless row is gone. FXCC has 8 items, 0 supplies.
+
+**Seen in the sandbox**
+- No-count rows show red OUT with Use disabled; 101 of 108 trial supplies warned as low (Supplies banner, Dashboard, Hubs badge).
+- Search ignores notes, so "Husky Drawers" and "2nd Drawer" find nothing. Items has no sort: 192 rows came in random order.
+- Renaming a location in Settings changes only the list: 77 items kept the old name and the new-name filter found 0.
+- Equipment already checked out through a reservation can be reserved again for the same dates (`ReservationsPage.jsx`
+  checks only Pending and Approved, in both the main form and the room-hold form).
+
+**Confirmed by reading the code, not driven**
+- Nothing sets an equipment reservation to Returned when the item comes back (only spaces have Mark Complete). Fix this
+  WITH the double-booking bug: counting Checked Out as a conflict on its own would block those dates for good.
+- Return and Repair forms keep a cancelled entry: choose Damaged, cancel, and the next item's Return opens on Damaged.
+- Edit Item can save a blank description. Supplies have no notes field in Add or Edit; notes show in the detail window only.
+- Moving Item <-> Supply is admin-only; Supply -> Item drops the count and Item -> Supply starts at 0.
+- Supplies CSV leaves out tags and notes; the printed inventory leaves out notes. Auto-ID is blank for "5* Foot Ladder".
+- Approving a reservation does not recheck conflicts, so two people booking at the same moment can both be approved.
+
+**Proposed order (Claude's; owner has not agreed yet; it changes the "after 1-4" order above)**
+1. Before import: item quantity (stored, shown, exported), Spot on both, search over spot + notes, "not counted" supplies and
+   optional low-stock alerts, Items A-Z + tag filter, supply notes, location rename that updates records, managers can move
+   Item <-> Supply keeping the count, plus the small bugs above.
+2. Import: fixed document IDs per row so a re-run cannot duplicate, an import tag, undo only for untouched records, add the
+   rooms and categories to Settings, dry-run split to the owner first.
+3. Right after: partial checkout. Until then, checking out 10 of the 44 chairs marks all 44 as out. Lean: a map of loans on the
+   item document, because a browser Firestore transaction cannot query a subcollection (Codex preferred a subcollection).
+   Older open tabs can still overwrite an item under the current rules; the plan must cover that.
+
+**Sheet questions for Reuben/owner:** is Security Room = Security Office; full names for FACP and Office RR; "Screens?", "DAV 107",
+"Option-Lamp"; "Extension Cords" vs "Extenstion Cords" (different rooms); "Assorted Hardware Box" vs "Boxes"; "1 Corinthians 13:18"
+(the chapter ends at verse 13); categories for Capped PVC Storage Tube, Hayward Replacment Cartridge, Mounting Box, Plastic Bracket;
+whether iPads, video cameras and walkie talkies are tracked one by one. Spelling fixes (about 20 names) can happen in the import.
 
 ## Keystone migration (unblocks most else)
 Plan: `docs/WORK-UNIFICATION-AND-PRICING-PLAN-2026-06-06.md`. Decision (#7): **TWO collections** — `workItems` (tasks+maintenance merged) + jobs stays its own collection. **Jobs merge (old Phase 3) is now DEFERRED INDEFINITELY (owner 2026-06-23);** the remaining Work step is the Tasks+Maintenance **UI** merge (rescoped Phase 4).
