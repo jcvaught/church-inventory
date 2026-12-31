@@ -82,6 +82,9 @@ Codex and Gemini on the diff, push, then a check that it is live.
 3. Anyone who can log use or restock may set a first count. Correcting an existing count stays admin-only (DEC-2026-026).
 4. Dashboard low-stock list shows the first 10 and links to the rest.
 5. Deploy the functions that use the digest after the web push; check their invoker permission afterwards.
+6. Found while building Batch A, web only: renaming a ministry updates the items and supplies that use it, and one still in use cannot be
+   removed. List every other record that stores a ministry name first (jobs, reservations, tasks) and carry those too, or say on screen
+   which ones keep the old name.
 
 ### Batch C — quantities and partial borrowing (web + functions)
 1. `itemTransitions.js` works in units: check out N, return a loan or part of it, send N to repair, mark N repaired, retire N, change the
@@ -99,7 +102,8 @@ Codex and Gemini on the diff, push, then a check that it is live.
 3. Dashboard shows one line per loan, so "My checkouts" and overdue are right for each borrower.
 4. History rows carry quantity and loan id. Insights pairs a return with its checkout by loan id, else as today.
 5. Purchase price and value are for the whole record; the form says so when quantity is above 1. Insurance CSV, item CSV, print, location
-   report and audits show quantity, and audits show how many should be on the shelf. Overdue is per loan in both `attention.js` copies.
+   report and audits show quantity, and audits show how many should be on the shelf. A half-finished audit can be resumed (found in Batch A:
+   the marks are saved on the device, but Begin clears them). Overdue is per loan in both `attention.js` copies.
 6. Moving between Items and Supplies keeps the count, spot and notes, and managers may do it. The move writes a new record and deletes the
    old one; managers can already delete under the rules, and this adds no Delete button for them.
 7. A loan's due date can be changed without returning it.
@@ -115,13 +119,15 @@ Codex and Gemini on the diff, push, then a check that it is live.
    the rest is released. This fixes the double booking and the never-closing reservation together.
 3. Approve re-reads that item's reservations from the server first. Two approvals in the same second can still both succeed; checkout is
    the hard stop, because it counts units in a transaction.
-4. Bundles store a quantity per item (missing = 1) and show "14 of 20 free". If too few are free, the person can take what is there. Retrying
+4. Found while building Batch A: "Repeat" with no end date, or one not after the event date, is refused with a message instead of booking
+   one date. "Setup task created." shows only when the task saved. Renaming a Space updates the name on its reservations.
+5. Bundles store a quantity per item (missing = 1) and show "14 of 20 free". If too few are free, the person can take what is there. Retrying
    after a partial failure skips what already went out, or it would be checked out twice.
 
 ### Batch E — the import (production data: needs the owner's go-ahead)
 1. **Preview first.** A script reads the sheet and produces a page for John and Reuben: every row, Item or Supply, room, spot, count,
    spelling changes, and the open questions. Rule: bring it back = Item, use it up = Supply. Nothing is written.
-2. Rooms map as above; rename "Office Storage Room" to "Office Resource Room" in Settings first, do not add a second room. "Cabinet top"/"Cabinet Top" and "Wooden Shelf one"/"One" are merged. "Cleaning & Janatorial" is merged into the
+2. Rooms map as above; "Office Storage Room" was renamed "Office Resource Room" in Settings on 2026-12-31 (no records used it), so do not add a second room. "Cabinet top"/"Cabinet Top" and "Wooden Shelf one"/"One" are merged. "Cleaning & Janatorial" is merged into the
    correct spelling. Categories become tags; existing tags are reused when they match (`plumbing`, `electrical`, `office-supplies`).
    Reuben's Details go to notes.
 3. Blank count: Supply = not counted, with no alert. Item = the preview asks for a number. Imported supplies get no minimum, because the sheet has none.

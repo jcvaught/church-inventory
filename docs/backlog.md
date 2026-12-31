@@ -230,7 +230,7 @@ category, 19 room + spot pairs once capitalisation is fixed to 17). The nameless
 - Approving a reservation does not recheck conflicts, so two people booking at the same moment can both be approved.
 
 **Fixed by Batch A, 2026-12-31:** notes in search, item order, renames, stale Return/Repair forms, blank descriptions, supply notes, CSV and print
-gaps, blank auto-IDs, unsaved reservations reported as booked. **Found while building, not fixed:** an audit left half done cannot be resumed
+gaps, blank auto-IDs, unsaved reservations reported as booked. **Found while building, not fixed** (planned since: ministry in Batch B, audit in C, the rest in D): an audit left half done cannot be resumed
 (Begin clears the saved marks); renaming a ministry still changes the list only; past reservations keep a renamed Space's old name; New Reservation with "Repeat"
 ticked and no end date books one date without saying so; "Setup task created." shows even when the task did not save.
 
