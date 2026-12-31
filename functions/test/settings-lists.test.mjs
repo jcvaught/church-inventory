@@ -45,6 +45,8 @@ test('an entry in use is refused with the count', () => {
   const text = inUseReason('A', [{ status: 'Available' }, { status: 'Disposed' }], [{}]);
   assert.match(text, /2 items \(1 retired\) and 1 supply/);
   assert.match(inUseReason('A', [], [{}, {}]), /by 2 supplies,/);
+  assert.match(inUseReason('A', [], [], [{ active: true }]), /by 1 person in People Access, .*that record/);
+  assert.match(inUseReason('A', [{}], [{}], [{ active: true }, { active: false }]), /by 1 item, 1 supply and 2 people in People Access \(1 archived\),/);
 });
 test('an open audit follows its items to the renamed location', () => {
   const items = [{ _docId: '1', location: 'New' }, { _docId: '2', location: 'New' }, { _docId: '3', location: 'Other' }];

@@ -45,9 +45,10 @@ does not know the field. On an item that has loans, its own checkout or return w
 | Return N of a loan, D of them damaged | that loan − N | + D | | N > that loan, D > N |
 | Send N to repair | | + N | | N > free |
 | N repaired | | − N | | N > repairQty |
-| Retire N of several | | | − N | N > free, or N = all |
+| Retire N of several, from the free ones | | | − N | N > free, or N = all |
+| Retire N of several, from those in repair | | − N | − N | N > repairQty, or N = all |
 | Retire the whole record | | 0, old value kept for undo | unchanged | anything on loan |
-| Undo a retire | | restored | + N if part was retired | |
+| Undo a retire | | restored (+ N if they came from repair) | + N if part was retired | |
 | Set quantity to Q | | | Q | Q < loaned + repairQty |
 | Move or delete | | | | anything on loan or in repair |
 

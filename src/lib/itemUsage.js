@@ -24,7 +24,8 @@ export function averageDaysOut(log) {
     const out = loanId && loanId !== LEGACY_LOAN
       ? byLoan.get(loanId)
       : older.find(c => c.itemId === ret.itemId && c.timestamp < ret.timestamp);
-    if (out) (days[ret.itemId] ||= []).push((new Date(ret.timestamp) - new Date(out.timestamp)) / 86400000);
+    // A row just written has no server time yet.
+    if (out?.timestamp && ret.timestamp) (days[ret.itemId] ||= []).push((new Date(ret.timestamp) - new Date(out.timestamp)) / 86400000);
   }
   return Object.fromEntries(Object.entries(days)
     .map(([id, all]) => [id, Math.round((all.reduce((s, v) => s + v, 0) / all.length) * 10) / 10]));

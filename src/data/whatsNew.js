@@ -5,6 +5,12 @@
 export const WHATS_NEW = [
   {
     date: '2026-12-31',
+    tag: 'Fixed',
+    title: 'Inventory: retire the broken ones, and safer counts',
+    body: "When some of an item are in repair, you can now retire those and leave the good ones alone. New supplies start as \"Not counted\" until you enter a number. If someone uses or restocks a supply while you're correcting its count, you'll be told instead of overwriting their change. And if something you picked for a group checkout is taken while you're filling in the form, the rest can still go out.",
+  },
+  {
+    date: '2026-12-31',
     tag: 'New',
     title: 'Inventory: keep many of one thing, and lend out some of them',
     body: "An item can now have a quantity, like 44 folding chairs on one record. Check out 10 to one person and 5 to another; the item shows who has how many, when each is due, and how many are still free. Take back some at a time, send only the damaged ones to repair, retire a few, and change a due date without returning anything. The Dashboard lists each borrower separately. Managers can now move things between Items and Supplies, and a half-finished audit can be picked up where you left off.",

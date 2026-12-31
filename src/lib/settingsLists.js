@@ -38,13 +38,16 @@ function swapIn(record, field, from, to) {
 }
 
 /** Why an entry cannot be removed yet, or null when nothing uses it. */
-export function inUseReason(entry, items, supplies) {
-  if (!items.length && !supplies.length) return null;
+export function inUseReason(entry, items, supplies, people = []) {
+  const total = items.length + supplies.length + people.length;
+  if (!total) return null;
   const n = (count, word) => (count ? `${count} ${word}${count === 1 ? '' : 's'}` : '');
   const retired = items.filter(i => i.status === 'Disposed').length;
-  const total = items.length + supplies.length;
   const itemText = n(items.length, 'item') + (retired ? ` (${retired} retired)` : '');
-  const used = [itemText, supplies.length === 1 ? '1 supply' : supplies.length ? `${supplies.length} supplies` : ''].filter(Boolean).join(' and ');
+  const archived = people.filter(p => p.active === false).length;
+  const peopleText = people.length ? `${people.length} ${people.length === 1 ? 'person' : 'people'} in People Access${archived ? ` (${archived} archived)` : ''}` : '';
+  const parts = [itemText, supplies.length === 1 ? '1 supply' : supplies.length ? `${supplies.length} supplies` : '', peopleText].filter(Boolean);
+  const used = parts.length > 2 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join(' and ');
   return `"${entry}" is still used by ${used}, so it was not removed. Change ${total === 1 ? 'that record' : 'those records'} first, or rename "${entry}" to another entry to move everything there.`;
 }
 

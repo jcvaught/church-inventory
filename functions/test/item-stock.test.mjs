@@ -132,3 +132,22 @@ test('days out pair by loan, not by whoever borrowed last', () => {
   assert.equal(averageDaysOut([row('check_out', '01'), row('return', '04', 'legacy')]).C, 3);
   assert.deepEqual(checkoutCounts(log), { C: 2 });
 });
+test('retiring from repair takes the broken units, not the free ones, and can be undone', () => {
+  const i = act(lent(), 'repair', { qty: 2, issue: 'Bent', handler: 'Sam' }); // 27 free, 15 out, 2 in repair
+  const one = act(i, 'retire', { qty: 1, fromRepair: true });
+  assert.deepEqual([one.quantity, itemStock(one).free, one.repairQty, one.repairIssue], [43, 27, 1, 'Bent']);
+  const both = act(i, 'retire', { qty: 2, fromRepair: true });
+  assert.deepEqual([both.quantity, itemStock(both).free, both.repairQty, both.repairIssue], [42, 27, 0, '']);
+  const back = act(both, 'unretire', { qty: 2, fromRepair: true, prior: i });
+  assert.deepEqual([back.quantity, itemStock(back).free, back.repairQty, back.repairIssue, back.repairHandler], [44, 27, 2, 'Bent', 'Sam']);
+  refuse(i, 'retire', { qty: 3, fromRepair: true }, /Only 2 are in repair/);
+  refuse(lent(), 'retire', { qty: 1, fromRepair: true }, /None are in repair any more/);
+  // Both of two in repair, in the older record shape.
+  const last = act({ quantity: 2, status: 'Under Repair', repairIssue: 'x' }, 'retire', { qty: 1, fromRepair: true });
+  assert.deepEqual([last.quantity, last.repairQty, last.status, last.repairIssue], [1, 1, 'Under Repair', 'x']);
+});
+test('a row with no server time yet does not count toward days out', () => {
+  const log = [{ action: 'check_out', itemId: 'C', timestamp: '2027-01-01T00:00:00Z', details: { loanId: 'a' } }, { action: 'return', itemId: 'C', timestamp: null, details: { loanId: 'a' } }];
+  assert.deepEqual(averageDaysOut(log), {});
+  assert.deepEqual(averageDaysOut([{ ...log[0], timestamp: null }, { ...log[1], timestamp: '2027-01-03T00:00:00Z' }]), {});
+});

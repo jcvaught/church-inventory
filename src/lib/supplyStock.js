@@ -44,6 +44,14 @@ export function changeStock(supply, action, data = {}) {
     if (minQuantity === undefined) return { error: 'The alert level cannot be negative.' };
     return { updates: { quantity, minQuantity } };
   }
+  // An admin's correction (null = not counted). `from` = the count the form opened with.
+  if (action === 'correct_count') {
+    const now = supply.quantity ?? null;
+    if (now !== (data.from ?? null)) return { error: `The count changed to ${now ?? 'not counted'} while this was open, so nothing was saved. Close this and open Edit again.` };
+    const quantity = parseCount(data.quantity);
+    if (quantity === undefined) return { error: 'Enter a count of 0 or more, or leave it blank.' };
+    return { updates: { quantity } };
+  }
   const qty = Number(data.qty);
   if (!(qty > 0) || !Number.isFinite(qty)) return { error: 'Enter a quantity above 0.' };
   if (!isCounted(supply)) return { error: 'This supply is not counted yet. Set a count first.' };

@@ -45,3 +45,12 @@ test('a first count can be set once, with or without an alert level', () => {
   for (const quantity of ['', '-1', 'x']) assert.ok(changeStock({}, 'set_count', { quantity }).error);
   assert.ok(changeStock({}, 'set_count', { quantity: 1, minQuantity: '-1' }).error);
 });
+test('a corrected count is refused when the count moved while the form was open', () => {
+  assert.deepEqual(changeStock({ quantity: 5 }, 'correct_count', { quantity: 9, from: 5 }), { updates: { quantity: 9 } });
+  assert.deepEqual(changeStock({ quantity: 5 }, 'correct_count', { quantity: null, from: 5 }), { updates: { quantity: null } });
+  assert.deepEqual(changeStock({}, 'correct_count', { quantity: 0, from: null }), { updates: { quantity: 0 } });
+  for (const quantity of [-1, NaN, 'x']) assert.ok(changeStock({ quantity: 5 }, 'correct_count', { quantity, from: 5 }).error);
+  assert.match(changeStock({ quantity: 3 }, 'correct_count', { quantity: 9, from: 5 }).error, /changed to 3 while/);
+  assert.match(changeStock({ quantity: 0 }, 'correct_count', { quantity: 9 }).error, /changed to 0 while/);
+  assert.match(changeStock({ quantity: null }, 'correct_count', { quantity: 9, from: 5 }).error, /changed to not counted/);
+});

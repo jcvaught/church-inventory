@@ -319,6 +319,8 @@ export function PeopleAccessPage({ store, userProfile }) {
     setNewReqHasExpiry(false);
   }
 
+  // With any the person still has that have left the Settings list, so they can be unticked.
+  const personMinistries = [...new Set([...ministries, ...(editPerson?.ministries || [])])];
   function toggleMinistry(m) {
     setPersonForm(f => ({
       ...f,
@@ -919,14 +921,14 @@ export function PeopleAccessPage({ store, userProfile }) {
                   placeholder="e.g. 25" type="number" min="0" step="0.01" style={inp} />
               </FF>
             )}
-            {ministries.length > 0 && (
+            {personMinistries.length > 0 && (
               <FF label="Ministries">
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                  {ministries.map(m => (
+                  {personMinistries.map(m => (
                     <label key={m} style={{ display: 'flex', alignItems: 'center', gap: 5, cursor: 'pointer', fontSize: 13, fontFamily: f1, color: personForm.ministries.includes(m) ? B.teal : B.textMid }}>
                       <input type="checkbox" checked={personForm.ministries.includes(m)} onChange={() => toggleMinistry(m)}
                         style={{ accentColor: B.teal }} />
-                      {m}
+                      {m}{!ministries.includes(m) && ' (no longer in Settings)'}
                     </label>
                   ))}
                 </div>

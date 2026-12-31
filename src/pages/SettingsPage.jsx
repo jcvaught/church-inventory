@@ -405,7 +405,8 @@ export function SettingsPage({ store, userProfile, subscription, user, canAdd, d
 
   const isAdmin = userProfile?.role === "admin";
   const isManager = userProfile?.role === "manager";
-  const managedMinistries = userProfile?.managedMinistries || [];
+  // The live profile, as on Reservations: the signed-in copy is read once, so it would show a renamed ministry's old name.
+  const managedMinistries = (users || []).find(u => u.id === (userProfile?.id || userProfile?.uid))?.managedMinistries || userProfile?.managedMinistries || [];
   const hasJobsHub = entitlement.hasHub(subscription, 'jobs');
   const hasInsightsHub = entitlement.hasHub(subscription, 'insights');
   const hasPeopleHub = entitlement.hasHub(subscription, 'people_access');

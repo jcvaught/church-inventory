@@ -708,7 +708,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runItemTransition]);
 
-  // `data.qty` retires that many of several; without it, the whole record.
+  // `data.qty` retires that many of several (`data.fromRepair`: of those in repair); without it, the whole record.
   // Returns the record as it was before retiring, for Undo.
   const retireItem = useCallback(async (docId, data, userId, _userName) => {
     try {
@@ -719,13 +719,13 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         reason: data.reason,
         notes: data.notes,
         qty: part ? wholeUnits(data.qty) : itemStock(done.prior).quantity,
-        ...(part && { quantityLeft: done.updates.quantity, date: data.date, recoveryValue: data.recoveryValue }),
+        ...(part && { fromRepair: data.fromRepair || undefined, quantityLeft: done.updates.quantity, date: data.date, recoveryValue: data.recoveryValue }),
       }, docId);
       return done.prior;
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runItemTransition]);
 
-  // `data` = { prior } to bring a whole record back, { qty } to put back part of one.
+  // `data` = { prior } to bring a whole record back, { qty, fromRepair, prior } to put back part of one.
   const unretireItem = useCallback(async (docId, data, userId) => {
     try {
       const done = await runItemTransition(docId, 'unretire', data);
@@ -775,15 +775,16 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
 
   // Decided from the current record in a transaction (lib/supplyStock.js), so two
   // people changing the same supply cannot overwrite each other.
+  // `extra` = other fields saved with the change.
   // Returns { current, updates }, or null when refused (the reason has been shown).
-  const runStockChange = useCallback(async (docId, action, data) => {
+  const runStockChange = useCallback(async (docId, action, data, extra = {}) => {
     const ref = doc(db, 'churches', churchId, 'supplies', docId);
     const result = await runTransaction(db, async (tx) => {
       const snap = await tx.get(ref);
       const current = snap.exists() ? snap.data() : null;
       const { updates, error: reason } = changeStock(current, action, data);
       if (reason) return { reason };
-      tx.update(ref, updates);
+      tx.update(ref, { ...extra, ...updates });
       return { current, updates };
     });
     if (result.reason) { setError(result.reason); return null; }
@@ -826,14 +827,20 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runStockChange]);
 
-  const updateSupply = useCallback(async (docId, updates, userId, _userName) => {
+  // `quantity` is present only when an admin corrected the count (null = not counted). It is
+  // checked against `prev`, the record the form opened with, in one transaction with the
+  // rest of the edit: all of it saves, or none.
+  const updateSupply = useCallback(async (docId, { quantity, ...updates }, userId, _userName, prev = {}) => {
     try {
-      await updateDoc(doc(db, 'churches', churchId, 'supplies', docId), updates);
-      // `quantity` is present only when an admin corrected the count (null = not counted).
-      await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description, newTotal: updates.quantity }, docId);
+      if (quantity !== undefined) {
+        if (!await runStockChange(docId, 'correct_count', { quantity, from: prev.quantity }, updates)) return false;
+      } else {
+        await updateDoc(doc(db, 'churches', churchId, 'supplies', docId), updates);
+      }
+      await logActivity('edit_supply', updates.supplyId || docId, userId, { description: updates.description, newTotal: quantity }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runStockChange]);
 
   const deleteSupply = useCallback(async (docId, supplyId, userId, _userName) => {
     try {

@@ -378,7 +378,7 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="Retiring vs. deleting items">
               <P><strong>Retire</strong> marks an item as Disposed and moves it to the retired list — it stays in your records for history and reporting. Use this for equipment that is broken, lost, or decommissioned. An item that is checked out must come back first.</P>
-              <P>For an item with a quantity, enter how many to retire. Retiring some lowers the quantity; retiring all of them moves the record to the retired list.</P>
+              <P>For an item with a quantity, enter how many to retire. Retiring some lowers the quantity; retiring all of them moves the record to the retired list. If some are in repair, choose whether to retire those or the ones that aren't.</P>
               <P>Click <strong>Show retired items</strong> below the list to see them. Open one to see why and when it was retired. Admins and managers can click <strong>Restore</strong> to bring it back as Available.</P>
               <P><strong>Delete</strong> permanently removes the item from Firestore. Use this only to remove items that were added by mistake. Activity history is preserved in the Activity Log.</P>
               <P><RoleTag role="admin" /> The <strong>Delete</strong> button is in the item detail panel, admin only. A confirmation dialog shows before anything is removed.</P>
@@ -424,7 +424,7 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="Editing a supply">
               <P>Click <strong>Edit</strong> on any supply card (admins and managers) to update its description, location, spot, ministry, minimum quantity, unit, tags, and notes.</P>
-              <P><RoleTag role="admin" /> Admins also see a <strong>Current Quantity</strong> field in the edit modal to correct a counting mistake without creating a misleading use or restock entry. Clearing it changes the supply back to <strong>Not counted</strong>.</P>
+              <P><RoleTag role="admin" /> Admins also see a <strong>Current Quantity</strong> field in the edit modal to correct a counting mistake without creating a misleading use or restock entry. Clearing it changes the supply back to <strong>Not counted</strong>. If someone changes the count while you have the form open, your edit isn't saved and you'll be asked to open it again.</P>
             </Accordion>
 
             <Accordion title="Low-stock alerts">
@@ -1045,7 +1045,7 @@ export function HelpPage({ onBack }) {
             <Accordion title="Locations, Ministries, and Tags" defaultOpen>
               <P>Manage these dropdown lists in Settings. Admins and managers can add, rename, and remove entries. Changes take effect immediately across the app.</P>
               <P>Renaming a <strong>location</strong> or <strong>tag</strong> also updates every item, supply, and space that uses it. Rename it to an entry that already exists and the two are combined, after a confirmation. If a rename is interrupted, both names stay in the list: run the same rename again to finish it.</P>
-              <P>A location or tag that is still in use can't be removed. You'll see how many items and supplies use it. Ministries work the same way.</P>
+              <P>A location or tag that is still in use can't be removed. You'll see how many items and supplies use it. Ministries work the same way, and people in the People Access Hub count too.</P>
               <P>Renaming a <strong>ministry</strong> updates its items, supplies, reservations, people access records, contractor hours, task templates, and the managers assigned to it. Existing tasks, saved task views, and past activity keep the old name. If a manager is assigned to the ministry, only an admin can rename it, and it can't be removed until the manager is unassigned.</P>
             </Accordion>
 

@@ -204,7 +204,8 @@ export function AccountabilityPage({ store, userProfile }) {
     return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
   // A due date is a plain day; read as UTC it would show the day before.
-  const formatDue = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? formatDate(`${d}T00:00:00`) : d);
+  // A cleared due date is logged as the words "No due date".
+  const formatDue = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? `Due ${formatDate(`${d}T00:00:00`)}` : d);
   function formatDateTime(iso) {
     if (!iso) return '—';
     return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -559,7 +560,7 @@ export function AccountabilityPage({ store, userProfile }) {
                       {log.details?.person && (
                         <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>
                           → {log.details.person}{log.details.qty > 1 ? ` × ${log.details.qty}` : ''}{log.details.ministry ? ` (${log.details.ministry})` : ''}
-                          {log.details.expectedReturn ? ` · Due ${formatDue(log.details.expectedReturn)}` : ''}
+                          {log.details.expectedReturn ? ` · ${formatDue(log.details.expectedReturn)}` : ''}
                         </div>
                       )}
                       {log.details?.returnedBy && <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>← {log.details.returnedBy}{log.details.qty > 1 ? ` × ${log.details.qty}` : ''}{log.details.damaged ? ` (${log.details.damaged} damaged)` : ''}</div>}

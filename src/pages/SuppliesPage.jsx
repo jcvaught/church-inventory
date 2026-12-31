@@ -52,7 +52,7 @@ export function SuppliesPage({ store, userProfile }) {
   const detailGone = !!openedDetail && !supplies.some(s => s._docId === openedDetail._docId);
 
   // Forms
-  const emptySupply = { supplyId:"", description:"", location:"", spot:"", notes:"", roomDocId:"", roomName:"", ministry:"", quantity:0, minQuantity:5, unit:"each", tags:[] };
+  const emptySupply = { supplyId:"", description:"", location:"", spot:"", notes:"", roomDocId:"", roomName:"", ministry:"", quantity:"", minQuantity:"", unit:"each", tags:[] };
 
   function toggleSupTag(form, setForm, tag) {
     setForm(prev => ({ ...prev, tags: prev.tags.includes(tag) ? prev.tags.filter(t => t !== tag) : [...prev.tags, tag] }));
@@ -206,7 +206,7 @@ export function SuppliesPage({ store, userProfile }) {
     // undo stock used or counted by someone else while this form was open.
     if (minQuantity !== (showEditSupply.minQuantity ?? null)) updates.minQuantity = minQuantity;
     if (isAdmin && counted !== (showEditSupply.quantity ?? null)) updates.quantity = counted;
-    const ok = await updateSupply(showEditSupply._docId, updates, userId, userName);
+    const ok = await updateSupply(showEditSupply._docId, updates, userId, userName, showEditSupply);
     if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setShowEditSupply(null);
     setSaving(false);

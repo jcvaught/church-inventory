@@ -154,8 +154,14 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   const [idTouched, setIdTouched] = useState(false);
   const [coForm, setCoForm] = useState({ person:"", qty:"1", purpose:"", ministry:"", date:"", returnDate:"" });
   const [repairForm, setRepairForm] = useState({ qty:"1", issue:"", handler:"", expectedDate:"" });
-  const [retireForm, setRetireForm] = useState({ qty:"", reason:"Broken", date:"", notes:"", recoveryValue:"" });
-  const cannotRetire = !!retireStock && (retireStock.quantity > 1 ? !wholeUnits(retireForm.qty) : retireStock.loaned > 0);
+  const [retireForm, setRetireForm] = useState({ qty:"", source:"", reason:"Broken", date:"", notes:"", recoveryValue:"" });
+  // With some in repair, the form asks which ones: 'free', 'repair' or 'all'. The choice made
+  // when it opened stands, so a change by someone else is refused, not switched to other units.
+  const retireSource = retireStock?.quantity > 1 ? retireForm.source : "";
+  const retireMax = !retireStock ? 0 : retireSource === 'repair' ? retireStock.repairQty
+    : retireSource === 'free' || retireStock.loaned || retireStock.repairQty ? retireStock.free : retireStock.quantity;
+  const retireQty = !retireStock ? null : retireStock.quantity === 1 ? 1 : retireSource === 'all' ? retireStock.quantity : wholeUnits(retireForm.qty);
+  const cannotRetire = !!retireStock && (!retireQty || (retireStock.quantity === 1 || retireSource === 'all' ? retireStock.loaned > 0 : retireQty > retireMax));
   const [saving, setSaving] = useState(false);
   const { msg, flash, flashError, clearFlash } = useFlash();
   const [undo, setUndo] = useState(null);
@@ -259,20 +265,25 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     const qty = quantity === 1 ? 1 : wholeUnits(bulkCoQty[item._docId]);
     return qty && (quantity === 1 || qty <= free) ? qty : null;
   }
+  // Anything taken by someone else while the form is open is left out, and the form says so.
+  const stockNow = (item) => itemStock(items.find(i => i._docId === item._docId) || item);
+  const noneFree = (item) => stockNow(item).free < 1;
+  const bulkCoReady = bulkCoItems.filter(i => !noneFree(i));
+  const cannotBulkCheckout = saving || !coForm.person.trim() || !bulkCoReady.length || !bulkCoReady.every(bulkUnits);
   async function handleBulkCheckout() {
-    if (!bulkCoItems.every(bulkUnits)) { flashError('Enter how many of each to check out.'); return; }
+    if (!bulkCoReady.every(bulkUnits)) { flashError('Enter how many of each to check out.'); return; }
     if (!coForm.person.trim()) { flashError('Please enter who is checking out the items.'); return; }
     if (coForm.returnDate && coForm.date && coForm.returnDate < coForm.date) { flashError('Return date cannot be before checkout date.'); return; }
     if (!await confirm({
       title: 'Check out items?',
-      message: `Check out ${bulkCoItems.length} item${bulkCoItems.length !== 1 ? 's' : ''}?`,
+      message: `Check out ${bulkCoReady.length} item${bulkCoReady.length !== 1 ? 's' : ''}?`,
       confirmLabel: 'Check out',
     })) return;
     setSaving(true);
-    const results = await Promise.all(bulkCoItems.map(item =>
+    const results = await Promise.all(bulkCoReady.map(item =>
       checkOutItem(item._docId, { itemId:item.itemId, qty:bulkUnits(item), person:coForm.person.trim(), purpose:coForm.purpose.trim(), ministry:coForm.ministry, date:coForm.date, returnDate:coForm.returnDate }, userId, userName)
     ));
-    finishBulk(bulkCoItems, results, `${bulkCoItems.length} item${bulkCoItems.length !== 1 ? 's' : ''} checked out.`);
+    finishBulk(bulkCoReady, results, `${bulkCoReady.length} item${bulkCoReady.length !== 1 ? 's' : ''} checked out.`);
   }
 
   // ── Bulk Return ──
@@ -500,13 +511,14 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     if (retireForm.recoveryValue !== "" && Number(retireForm.recoveryValue) < 0) { flashError("Recovery value cannot be negative."); return; }
     const target = showRetire;
     const { quantity } = itemStock(target);
-    const qty = quantity === 1 ? 1 : wholeUnits(retireForm.qty);
-    if (!qty || qty > quantity) { flashError(`Enter how many to retire, from 1 to ${quantity}.`); return; }
+    const qty = retireQty;
+    if (cannotRetire) { flashError(retireMax ? `Enter how many to retire, from 1 to ${retireMax}.` : "None of these can be retired right now."); return; }
     const part = qty < quantity;
+    const fromRepair = part && retireSource === 'repair';
     setSaving(true);
     const prior = await retireItem(target._docId, {
       itemId: target.itemId,
-      ...(part ? { qty } : { expected: quantity }),
+      ...(part ? { qty, fromRepair } : { expected: quantity }),
       reason: retireForm.reason,
       date: retireForm.date || today,
       notes: retireForm.notes,
@@ -517,7 +529,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     setSaving(false);
     setUndo({
       message: part ? `${qty} of ${target.itemId} retired. ${itemStock(prior).quantity - qty} left.` : `${target.itemId} retired.`,
-      onUndo: () => unretireItem(target._docId, part ? { qty } : { prior }, userId),
+      onUndo: () => unretireItem(target._docId, part ? { qty, fromRepair, prior } : { prior }, userId),
     });
   }
 
@@ -1013,7 +1025,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
               {itemActions(showDetail)}
               <button onClick={()=>printLabel(showDetail, config?.churchName)} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>🖨 Print Label</button>
               {canManageItem(userProfile) && showDetail.status !== ITEM_STATUS.DISPOSED && (
-                <button onClick={()=>{setRetireForm({ qty:"", reason:"Broken", date:today, notes:"", recoveryValue:"" });setActiveModal({ type:'retire', item:showDetail });}} style={{ ...btnD, padding:"6px 14px", fontSize:12 }}>Retire</button>
+                <button onClick={()=>{const { free, repairQty } = itemStock(showDetail);setRetireForm({ qty:"", source:!repairQty ? "" : free ? "free" : "repair", reason:"Broken", date:today, notes:"", recoveryValue:"" });setActiveModal({ type:'retire', item:showDetail });}} style={{ ...btnD, padding:"6px 14px", fontSize:12 }}>Retire</button>
               )}
               {isAdmin && (
                 <button onClick={()=>handleDeleteItem(showDetail)} style={{ ...btnD, padding:"6px 14px", fontSize:12, background:"#7f1d1d", borderColor:"#7f1d1d", color:B.white }}>Delete</button>
@@ -1248,7 +1260,12 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             : retireStock?.loaned ? `${retireStock.loans[0].person || "Someone"} has this item. Return it before retiring it.`
             : "This item will be moved to the retired list and removed from active inventory."}
         </div>
-        {retireStock?.quantity > 1 && <QtyField label="How many to retire?" value={retireForm.qty} onChange={qty=>setRetireForm(f=>({...f, qty}))} max={retireStock.loaned ? retireStock.free : retireStock.quantity} hint={`${stockBreakdown(showRetire)}. The purchase price and value stay as they are; edit the item to change them.`} />}
+        {retireSource && <FF label="Which ones?"><select style={inp} value={retireSource} onChange={e=>setRetireForm(f=>({...f, source:e.target.value, qty:""}))}>
+          {(retireStock.free > 0 || retireSource === 'free') && <option value="free">Not in repair ({retireStock.free} free)</option>}
+          {(retireStock.repairQty > 0 || retireSource === 'repair') && <option value="repair">In repair ({retireStock.repairQty})</option>}
+          {(!retireStock.loaned || retireSource === 'all') && <option value="all">All {retireStock.quantity}</option>}
+        </select></FF>}
+        {retireStock?.quantity > 1 && retireSource !== 'all' && <QtyField label="How many to retire?" value={retireForm.qty} onChange={qty=>setRetireForm(f=>({...f, qty}))} max={retireMax} hint={`${stockBreakdown(showRetire)}. The purchase price and value stay as they are; edit the item to change them.`} />}
         <FF label="Reason"><select style={inp} value={retireForm.reason} onChange={e=>setRetireForm({...retireForm, reason:e.target.value})}>
           {Object.entries(RETIRE_REASONS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </select></FF>
@@ -1258,31 +1275,34 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
         </div>
         <FF label="Notes"><textarea style={{...inp, minHeight:60, resize:"vertical"}} value={retireForm.notes} onChange={e=>setRetireForm({...retireForm, notes:e.target.value})} placeholder="Optional details..."/></FF>
         <button onClick={handleRetire} disabled={saving||cannotRetire} style={{ ...btnD, width:"100%", opacity:(saving||cannotRetire)?.5:1, marginTop:4 }}>
-          {saving ? "Processing..." : retireStock?.quantity > 1 ? `Retire ${wholeUnits(retireForm.qty) || ""}` : "Retire Item"}
+          {saving ? "Processing..." : retireStock?.quantity > 1 ? `Retire ${retireQty || ""}` : "Retire Item"}
         </button>
       </Modal>
 
       {/* ═══ BULK CHECKOUT WARNING ═══ */}
       <Modal open={bulkModal === 'coWarn'} onClose={()=>setBulkModal(null)} title="Some items will be skipped">
         <div style={{ background:B.goldLight, borderRadius:10, padding:"12px 16px", marginBottom:16, fontSize:13, color:"#96750E", fontWeight:500 }}>
-          {bulkSkipped} item{bulkSkipped !== 1 ? "s" : ""} cannot be checked out (none free) and will be skipped. Continue with {bulkCoItems.length} item{bulkCoItems.length !== 1 ? "s" : ""}?
+          {bulkSkipped} item{bulkSkipped !== 1 ? "s" : ""} cannot be checked out (none free) and will be skipped. Continue with {bulkCoReady.length} item{bulkCoReady.length !== 1 ? "s" : ""}?
         </div>
-        {bulkCoItems.length === 0
+        {bulkCoReady.length === 0
           ? <p style={{ color:B.textLight, fontSize:13, textAlign:"center" }}>Nothing in your selection is free.</p>
           : <div style={{ display:"flex", gap:10, marginTop:4 }}>
-              <button onClick={()=>setBulkModal('co')} style={{ ...btnP, flex:1 }}>Continue ({bulkCoItems.length})</button>
+              <button onClick={()=>setBulkModal('co')} style={{ ...btnP, flex:1 }}>Continue ({bulkCoReady.length})</button>
               <button onClick={()=>setBulkModal(null)} style={{ ...btnS, flex:1 }}>Cancel</button>
             </div>
         }
       </Modal>
 
       {/* ═══ BULK CHECKOUT FORM ═══ */}
-      <Modal open={bulkModal === 'co'} onClose={()=>setBulkModal(null)} title={`Check Out ${bulkCoItems.length} Item${bulkCoItems.length !== 1 ? "s" : ""}`}>
+      <Modal open={bulkModal === 'co'} onClose={()=>setBulkModal(null)} title={`Check Out ${bulkCoReady.length} Item${bulkCoReady.length !== 1 ? "s" : ""}`}>
         <div style={{ background:B.tealPale, borderRadius:10, padding:"10px 14px", marginBottom:14, fontSize:12, color:B.teal, fontFamily:f1 }}>
           These details apply to all selected items.
         </div>
-        {bulkCoItems.filter(i => itemStock(i).quantity > 1).map(i => {
-          const { free, quantity } = itemStock(items.find(x => x._docId === i._docId) || i);
+        {bulkCoItems.some(noneFree) && <p role="alert" style={{ fontSize:12, color:B.red, fontWeight:600, margin:"0 0 14px" }}>
+          No longer free, so left out: {bulkCoItems.filter(noneFree).map(i => i.description).join(", ")}.
+        </p>}
+        {bulkCoReady.filter(i => stockNow(i).quantity > 1).map(i => {
+          const { free, quantity } = stockNow(i);
           return <QtyField key={i._docId} label={`How many: ${i.description}`} value={bulkCoQty[i._docId] ?? ""} onChange={qty=>setBulkData(d=>({...d, coQty:{...d.coQty, [i._docId]:qty}}))} max={free} hint={`${free} of ${quantity} are free.`} />;
         })}
         <FF label="Who's taking them?"><input style={inp} value={coForm.person} onChange={e=>setCoForm({...coForm, person:e.target.value})} placeholder="Person's name"/></FF>
@@ -1295,8 +1315,8 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           <FF label="Check-out Date"><input style={inp} type="date" value={coForm.date} onChange={e=>setCoForm({...coForm, date:e.target.value})}/></FF>
         </div>
         <FF label="Expected Return"><input style={inp} type="date" value={coForm.returnDate} onChange={e=>setCoForm({...coForm, returnDate:e.target.value})}/></FF>
-        <button onClick={handleBulkCheckout} disabled={saving||!coForm.person.trim()||!bulkCoItems.every(bulkUnits)} style={{ ...btnP, width:"100%", opacity:(saving||!coForm.person.trim()||!bulkCoItems.every(bulkUnits))?.5:1, marginTop:4 }}>
-          {saving ? "Processing..." : `Check Out ${bulkCoItems.length} Item${bulkCoItems.length !== 1 ? "s" : ""}`}
+        <button onClick={handleBulkCheckout} disabled={cannotBulkCheckout} style={{ ...btnP, width:"100%", opacity:cannotBulkCheckout?.5:1, marginTop:4 }}>
+          {saving ? "Processing..." : `Check Out ${bulkCoReady.length} Item${bulkCoReady.length !== 1 ? "s" : ""}`}
         </button>
       </Modal>
 

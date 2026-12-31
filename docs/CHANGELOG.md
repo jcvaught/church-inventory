@@ -6,6 +6,16 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-31 — Fixes from the Gemini reviews of COH-020 Batches B and C
+
+**Retire** asks which ones when some are in repair (`fromRepair` in `transitionItem`; Undo puts them back in repair, with the note), and its
+limit matches what the store accepts. **New supplies** start with a blank count and alert, not 0 and 5. An admin's **count correction** goes
+through `changeStock('correct_count')` and is refused if the count moved while the form was open. **Removing a ministry** is also refused while
+a People Access person has it, and Edit Person lists names that have left Settings so they can be unticked. Test accounts, which Settings
+hides, no longer block a removal or a manager's rename. Bulk checkout leaves out an item that is taken while the form is open. Average days
+out skips rows with no server time yet. Chain of Custody no longer says "Due No due date". The Profile card reads the live profile. Web only.
+Not changed: opening the low-stock list drops the remembered filters (intended); a loan's `ministry` is not renamed (no screen shows it).
+
 ## 2026-12-31 — Item quantities and partial borrowing (COH-020 Batch C)
 
 Items carry `quantity`, `loans` (a map on the item) and `repairQty`. `src/lib/itemStock.js` is the one reader and `transitionItem` the one

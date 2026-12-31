@@ -95,7 +95,8 @@ export function transitionItem(item, action, data = {}) {
         ...(done && item.condition === 'Damaged' && { condition: 'Good' }),
       } };
     }
-    // `qty` = retire that many of several. Without it the whole record is retired;
+    // `qty` = retire that many of several, from the free ones or (`fromRepair`) from those
+    // in repair. Without it the whole record is retired;
     // `expected` is then the quantity the person saw.
     case 'retire': {
       if (retired) return no('This item has already been retired.');
@@ -103,8 +104,16 @@ export function transitionItem(item, action, data = {}) {
         const qty = wholeUnits(data.qty);
         if (!qty) return no(BAD_COUNT);
         if (qty >= quantity) return no(`There ${are(quantity)} only ${quantity} now, so nothing was retired. Check the number and try again.`);
-        if (qty > free) return no(notFree(item, stock));
-        return { updates: { quantity: quantity - qty, ...summaryOf(quantity - qty, loans, repairQty) } };
+        if (!data.fromRepair) {
+          if (qty > free) return no(notFree(item, stock));
+          return { updates: { quantity: quantity - qty, ...summaryOf(quantity - qty, loans, repairQty) } };
+        }
+        if (!repairQty) return no('None are in repair any more, so nothing was retired. Close this and try again.');
+        if (qty > repairQty) return no(`Only ${repairQty} ${are(repairQty)} in repair.`);
+        return { updates: {
+          quantity: quantity - qty, ...summaryOf(quantity - qty, loans, repairQty - qty),
+          ...(qty === repairQty && CLEAR_REPAIR),
+        } };
       }
       if (loans.length) return no(`${holders(loans)} this item. Return it before retiring it.`);
       if (data.expected !== undefined && data.expected !== quantity) return no(`The quantity changed to ${quantity}, so nothing was retired. Check the number and try again.`);
@@ -114,12 +123,18 @@ export function transitionItem(item, action, data = {}) {
         disposedNotes: data.notes || '', recoveryValue: data.recoveryValue || null,
       } };
     }
-    // Undo of retiring part (`qty`), or of the whole record (`prior` = the record before it).
+    // Undo of retiring part (`qty`, with `fromRepair` as it was retired), or of the whole
+    // record. `prior` = the record before it.
     case 'unretire': {
       if (data.qty !== undefined) {
         if (retired) return no('This item has been retired since, so the number was not changed.');
         const back = quantity + data.qty;
-        return { updates: { quantity: back, ...summaryOf(back, loans, repairQty) } };
+        if (!data.fromRepair) return { updates: { quantity: back, ...summaryOf(back, loans, repairQty) } };
+        return { updates: {
+          quantity: back, ...summaryOf(back, loans, repairQty + data.qty),
+          // The repair note went with the last unit; one written since is kept.
+          ...(!repairQty && Object.fromEntries(Object.keys(CLEAR_REPAIR).map(k => [k, data.prior?.[k] ?? '']))),
+        } };
       }
       if (!retired) return no('This item is no longer retired.');
       const prior = data.prior || {};

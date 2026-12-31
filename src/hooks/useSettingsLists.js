@@ -1,17 +1,18 @@
 import { useCallback } from 'react';
 import { collection, doc, getDocsFromServer, query, runTransaction, where } from 'firebase/firestore';
 import { db } from '../firebase.js';
+import { excludeTestAccounts } from '../utils/testAccounts.js';
 import { findEntry, inUseReason, renameOnRecord, renameTarget, withTarget } from '../lib/settingsLists.js';
 
 const CHUNK = 100;
 const MAX_PASSES = 5;
-// How to find the items and supplies that use an entry. These block removing it.
+// How to find the items and supplies that use an entry.
 const USED_BY = {
   locations: (entry) => where('location', '==', entry),
   tags: (entry) => where('tags', 'array-contains', entry),
   ministries: (entry) => where('ministry', '==', entry),
 };
-// Every collection a rename follows; only items and supplies also block removing.
+// Every collection a rename follows; only items, supplies and accessPeople also block removing.
 // A Space's own location is typed text, but equipment suggestions match on it.
 // Reservations and `users.managedMinistries` must move together: a manager approves a
 // reservation when its ministry is one of theirs. Tasks keep the old name: a private
@@ -75,8 +76,11 @@ export function useSettingsLists({ churchId, userId, isAdmin, logActivity, handl
     return count;
   }
 
-  const hasManager = async (ministry) => (await getDocsFromServer(query(recordsRef('users'), where('churchId', '==', churchId))))
-    .docs.some(d => (d.data().managedMinistries || []).includes(ministry));
+  // Test accounts are left out: Settings hides them, so nobody could unassign one.
+  const hasManager = async (ministry) => {
+    const snap = await getDocsFromServer(query(recordsRef('users'), where('churchId', '==', churchId)));
+    return excludeTestAccounts(snap.docs.map(d => d.data())).some(u => (u.managedMinistries || []).includes(ministry));
+  };
 
   const addListEntry = useCallback(async (key, value) => {
     try {
@@ -88,9 +92,10 @@ export function useSettingsLists({ churchId, userId, isAdmin, logActivity, handl
 
   const removeListEntry = useCallback(async (key, entry) => {
     try {
-      const [items, supplies] = await Promise.all(['items', 'supplies'].map(async (name) =>
-        (await getDocsFromServer(query(recordsRef(name), USED_BY[key](entry)))).docs.map(d => d.data())));
-      const reason = inUseReason(entry, items, supplies);
+      const usedIn = key === 'ministries' ? ['items', 'supplies', 'accessPeople'] : ['items', 'supplies'];
+      const [items, supplies, people] = await Promise.all(usedIn.map(async (name) =>
+        (await getDocsFromServer(query(recordsRef(name), carrierFilter(key, name, entry)))).docs.map(d => d.data())));
+      const reason = inUseReason(entry, items, supplies, people);
       if (reason) { setError(reason); return false; }
       if (key === 'ministries' && await hasManager(entry)) {
         setError(`"${entry}" is assigned to a manager. Rename it, or ask an admin to unassign it first.`);
