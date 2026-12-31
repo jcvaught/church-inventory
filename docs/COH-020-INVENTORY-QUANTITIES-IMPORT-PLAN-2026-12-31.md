@@ -1,6 +1,6 @@
 # COH-020 — Inventory hub: fix everything, then import FXCC's sheet
 
-Status: **Batch A shipped 2026-12-31; B to E not built.** Plan reviewed by Codex and Gemini 2026-12-31. Owner: Claude · Reviewers: Codex, Gemini. Findings behind it: `docs/backlog.md`,
+Status: **Batches A and B shipped 2026-12-31; C to E not built.** Plan reviewed by Codex and Gemini 2026-12-31. Owner: Claude · Reviewers: Codex, Gemini. Findings behind it: `docs/backlog.md`,
 "Pre-import review, 2026-12-31".
 
 **Owner decided 2026-12-31:** all of it is fixed before the import, partial borrowing included. Sheet rooms become:
