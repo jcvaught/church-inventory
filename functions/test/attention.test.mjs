@@ -20,6 +20,7 @@ import {
   ATTENTION_KINDS,
 } from '../../src/lib/attention.js';
 
+import { itemLoans } from '../../src/lib/itemStock.js';
 import serverAttention from '../lib/attention.js'; // CJS server twin (default import = module.exports)
 import sharedThresholds from '../../src/lib/attention-thresholds.json' with { type: 'json' };
 import { EXPIRY_CRITICAL_DAYS, EXPIRY_WARNING_DAYS } from '../../src/lib/people.js';
@@ -52,6 +53,26 @@ test('collectItemOverdue flags only past-due checked-out items', () => {
   assert.equal(out[0].severity, 'critical');
   assert.equal(out[0].subjectRef, 'a');
   assert.equal(out[0].dueDate, '2026-06-10');
+});
+
+test('each borrower is overdue on their own date, and `loans` beats the older fields', () => {
+  const items = [
+    { _docId: 'a', status: 'Checked Out', expectedReturn: '2026-06-01', description: 'Chairs', quantity: 44, loans: {
+      l1: { person: 'Alice', qty: 10, date: '2026-05-01', returnDate: '2026-06-10' },
+      l2: { person: 'Bob', qty: 5, date: '2026-05-02', returnDate: '2026-06-30' },
+      l3: { person: 'Cam', qty: 2, date: '2026-05-03', returnDate: '2026-06-01' },
+      l4: { person: 'Dee', qty: 1, date: '2026-05-04', returnDate: '' },
+    } },
+    { _docId: 'b', status: 'Checked Out', expectedReturn: '2026-06-01', description: 'Mic', loans: {} },
+    { _docId: 'c', status: 'Checked Out', expectedReturn: '2026-06-02', description: 'Amp', quantity: 3, assignedTo: 'Eve' },
+    { _docId: 'd', status: 'In Use', expectedReturn: '2026-06-02', description: 'Desk' },
+    { _docId: 'e', status: 'In Use', description: 'Cart', loans: { m1: { person: 'Flo', qty: 1, returnDate: '2026-06-03' } } },
+  ];
+  const run = (compute) => compute(ctx({ items }), { kinds: ['item_overdue'] });
+  assert.deepEqual(run(computeAttention).map(o => [o.subjectRef, o.person, o.count, o.dueDate]),
+    [['a', 'Cam', 2, '2026-06-01'], ['c', 'Eve', 3, '2026-06-02'], ['e', 'Flo', 1, '2026-06-03'], ['a', 'Alice', 10, '2026-06-10']]);
+  assert.deepEqual(run(serverAttention.computeAttention), run(computeAttention));
+  for (const i of [...items, { status: 'Disposed', loans: { x: { qty: 1 } } }, { status: 'Checked Out', quantity: 'x' }]) assert.deepEqual(serverAttention.itemLoans(i), itemLoans(i));
 });
 
 test('collectLowStock requires a min threshold (a supply with no min is never low)', () => {

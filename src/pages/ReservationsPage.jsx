@@ -11,6 +11,7 @@ import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportReservationsCSV } from '../utils/csv.js';
 import { ITEM_STATUS, RES_STATUS, RESOURCE_TYPE } from '../utils/constants.js';
+import { itemStock, stockBadge } from '../lib/itemStock.js';
 import { localDateStr, generateRecurrenceDates, RECURRENCE_FREQS } from '../utils/date.js';
 import { findRoomConflict, roomUnavailability, seriesCancelTargets } from '../utils/reservationConflict.js';
 import { monthMatrix, windowGroups } from '../utils/calendarGrid.js';
@@ -560,8 +561,8 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
   async function handleCheckOutFromRes(res) {
     if (res.resourceType === RESOURCE_TYPE.ROOM) return;
     const currentItem = items.find(i => i._docId === res.itemDocId);
-    if (currentItem && currentItem.status !== ITEM_STATUS.AVAILABLE) {
-      flashError(`Item is currently "${currentItem.status}" and cannot be checked out.`);
+    if (currentItem && itemStock(currentItem).free < 1) {
+      flashError(`Item is currently "${stockBadge(currentItem).label}" and cannot be checked out.`);
       return;
     }
     setSaving(true);
@@ -573,6 +574,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         ministry: res.ministry,
         date: localDateStr(new Date()),
         returnDate: res.returnDate || res.eventDate,
+        reservationId: res._docId,
       }, userId, userName);
       if (!ok) { setSaving(false); return; } // item not checked out; leave the reservation as it was
       const marked = await updateReservation(res._docId, { status:RES_STATUS.CHECKED_OUT, checkedOutAt:new Date().toISOString() });
@@ -737,7 +739,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
           <FF label="Equipment" required>
             <select autoFocus style={{...inp, cursor:"pointer"}} value={form.itemDocId} onChange={e=>handleSelectItem(e.target.value)}>
               <option value="">Select an item...</option>
-              {activeItems.map(i => <option key={i._docId} value={i._docId}>{i.description} ({i.itemId}) — {i.status}</option>)}
+              {activeItems.map(i => <option key={i._docId} value={i._docId}>{i.description} ({i.itemId}) — {stockBadge(i).label}</option>)}
             </select>
           </FF>
         )}

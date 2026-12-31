@@ -1,7 +1,7 @@
 import { B } from '../components/brand/tokens.js';
 
 export const actionLabels = {
-  add_item: 'Item Added', edit_item: 'Item Edited', check_out: 'Checked Out', return: 'Returned',
+  add_item: 'Item Added', edit_item: 'Item Edited', check_out: 'Checked Out', return: 'Returned', change_due: 'Due Date Changed',
   dispose: 'Disposed', restore_item: 'Item Restored', delete_item: 'Item Deleted', delete_supply: 'Supply Deleted', mark_repair: 'Sent to Repair', mark_repaired: 'Repair Complete',
   add_supply: 'Supply Added', edit_supply: 'Supply Edited', use_supply: 'Supply Used', restock: 'Restocked', set_count: 'Supply Counted',
   post_job: 'Job Posted', update_job: 'Job Updated', delete_job: 'Job Deleted',
@@ -13,7 +13,7 @@ export const actionLabels = {
 };
 
 export const actionIcons = {
-  add_item: '➕', edit_item: '✏️', check_out: '📤', return: '↩️', dispose: '🗑️', restore_item: '↩️', delete_item: '🗑️', delete_supply: '🗑️',
+  add_item: '➕', edit_item: '✏️', check_out: '📤', return: '↩️', change_due: '📅', dispose: '🗑️', restore_item: '↩️', delete_item: '🗑️', delete_supply: '🗑️',
   mark_repair: '🔧', mark_repaired: '✅', add_supply: '📋', edit_supply: '✏️',
   use_supply: '📉', restock: '📦', set_count: '🔢',
   post_job: '💼', update_job: '✏️', delete_job: '🗑️',
@@ -25,7 +25,7 @@ export const actionIcons = {
 };
 
 export const actionColors = {
-  add_item: B.teal, edit_item: B.navy, check_out: '#1A65C7', return: B.teal,
+  add_item: B.teal, edit_item: B.navy, check_out: '#1A65C7', return: B.teal, change_due: B.navy,
   dispose: B.red, restore_item: B.teal, delete_item: B.red, delete_supply: B.red, mark_repair: '#96750E', mark_repaired: B.teal,
   add_supply: B.teal, edit_supply: B.navy, use_supply: '#96750E', restock: '#1A65C7', set_count: B.teal,
   post_job: '#16A34A', update_job: B.navy, delete_job: B.red,

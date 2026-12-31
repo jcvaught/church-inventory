@@ -3,11 +3,13 @@ import { B, f1, f2, inp, btnP, btnS } from '../../components/brand/tokens.js';
 import { Modal } from '../../components/primitives/Modal.jsx';
 import { FF } from '../../components/primitives/FF.jsx';
 import { Stat } from '../../components/primitives/Stat.jsx';
+import { useConfirm } from '../../components/primitives/ConfirmDialog.jsx';
 import { EmojiIcon } from '../../components/primitives/EmojiIcon.jsx';
 import { MobileCtx } from '../../hooks/useMobile.js';
 import { localDateStr } from '../../utils/date.js';
 import { csvCell } from '../../utils/csv.js';
 import { followLocation } from '../../lib/settingsLists.js';
+import { itemStock, stockBadge, stockBreakdown } from '../../lib/itemStock.js';
 
 const CONDITIONS = ['Good', 'Fair', 'Poor', 'Damaged'];
 
@@ -15,9 +17,11 @@ const ACTION_LABELS = {
   add_item: 'Added to inventory',
   check_out: 'Checked out',
   return: 'Returned',
+  change_due: 'Due date changed',
   mark_repair: 'Sent for repair',
   mark_repaired: 'Repaired, returned to stock',
   dispose: 'Disposed',
+  restore_item: 'Restored',
   add_ticket: 'Maintenance ticket created',
   add_supply: 'Supply added',
   use_supply: 'Supply used',
@@ -33,6 +37,7 @@ export function AccountabilityPage({ store, userProfile }) {
 
   // Audit flow
   const [auditStep, setAuditStep] = useState('list'); // list | setup | scanning
+  const [newLocation, setNewLocation] = useState(''); // the setup form's choice; an unfinished audit keeps its own
   const [savedLocation, setAuditLocation] = useState(() => {
     if (!churchId) return '';
     try { return localStorage.getItem(`audit_location_${churchId}`) || ''; } catch { return ''; }
@@ -73,6 +78,7 @@ export function AccountabilityPage({ store, userProfile }) {
     setAuditProgress({});
   }
 
+  const { confirm, ConfirmHost } = useConfirm();
   const isAdmin = userProfile?.role === 'admin';
   const isManager = userProfile?.role === 'manager';
   const canRunAudit = isAdmin || isManager;
@@ -88,6 +94,24 @@ export function AccountabilityPage({ store, userProfile }) {
     if (!auditLocation) return [];
     return activeItems.filter(i => i.location === auditLocation);
   }, [auditLocation, activeItems]);
+  const setupCount = activeItems.filter(i => i.location === newLocation).length;
+
+  // Marks are saved on this device, so an audit left half done can be picked up again.
+  const reviewed = auditItems.filter(i => auditProgress[i._docId]?.result).length;
+  const unfinished = canRunAudit && auditStep !== 'scanning' && !!auditLocation && Object.keys(auditProgress).length > 0;
+  function beginAudit() {
+    setAuditLocation(newLocation);
+    setAuditProgress({});
+    setAuditedIds(activeItems.filter(i => i.location === newLocation).map(i => i._docId));
+    setAuditStep('scanning');
+  }
+  function resumeAudit() {
+    setAuditedIds(auditItems.map(i => i._docId));
+    setAuditStep('scanning');
+  }
+  async function discardAudit() {
+    if (await confirm({ title: 'Discard this audit?', message: `The ${reviewed} item${reviewed === 1 ? '' : 's'} already reviewed in "${auditLocation}" will be cleared.`, confirmLabel: 'Discard', danger: true })) resetAudit();
+  }
 
   // Stats
   const completedAudits = useMemo(() =>
@@ -106,8 +130,6 @@ export function AccountabilityPage({ store, userProfile }) {
     setAuditProgress(p => ({ ...p, [docId]: { ...(p[docId] || { result: null }), [field]: value } }));
   }
 
-  const confirmedCount = Object.values(auditProgress).filter(p => p.result).length;
-
   async function completeAudit() {
     setSaving(true);
     const now = new Date().toISOString();
@@ -117,7 +139,9 @@ export function AccountabilityPage({ store, userProfile }) {
         docId: item._docId,
         itemId: item.itemId,
         description: item.description,
-        currentStatus: item.status,
+        currentStatus: stockBadge(item).label,
+        quantity: itemStock(item).quantity,
+        expectedOnShelf: itemStock(item).free,
         location: item.location,
         auditResult: prog.result || 'not_checked',
         condition: prog.condition || '',
@@ -136,17 +160,18 @@ export function AccountabilityPage({ store, userProfile }) {
       discrepancies,
       conductedByName: userProfile.name,
     };
-    await addAudit(savedAudit, userProfile.id, userProfile.name);
+    const ok = await addAudit(savedAudit, userProfile.id, userProfile.name);
     setSaving(false);
+    if (!ok) return; // the store already said why; keep the marks
     resetAudit();
     setAuditSuccess(savedAudit);
   }
 
   function exportInsuranceCSV() {
-    const rows = [['Item ID', 'Description', 'Status', 'Location', 'Spot', 'Ministry', 'Condition', 'Purchase Date', 'Purchase Price', 'Estimated Value', 'Warranty Expiry', 'Tags'].join(',')];
+    const rows = [['Item ID', 'Description', 'Quantity', 'Status', 'Location', 'Spot', 'Ministry', 'Condition', 'Purchase Date', 'Purchase Price (all units)', 'Estimated Value (all units)', 'Warranty Expiry', 'Tags'].join(',')];
     activeItems.forEach(item => {
       rows.push([
-        item.itemId, item.description, item.status, item.location, item.spot, item.ministry, item.condition,
+        item.itemId, item.description, itemStock(item).quantity, stockBadge(item).label, item.location, item.spot, item.ministry, item.condition,
         item.purchaseDate, item.purchasePrice, item.estimatedValue, item.warrantyExpiry, (item.tags || []).join(', '),
       ].map(csvCell).join(','));
     });
@@ -178,6 +203,8 @@ export function AccountabilityPage({ store, userProfile }) {
     if (!iso) return '—';
     return new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
   }
+  // A due date is a plain day; read as UTC it would show the day before.
+  const formatDue = (d) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? formatDate(`${d}T00:00:00`) : d);
   function formatDateTime(iso) {
     if (!iso) return '—';
     return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
@@ -188,10 +215,10 @@ export function AccountabilityPage({ store, userProfile }) {
     return (
       <div>
         <div style={{ display:'flex', alignItems:'center', gap:12, marginBottom:20, flexWrap:'wrap' }}>
-          <button onClick={resetAudit} style={{ ...btnS, padding:'8px 14px', fontSize:13 }}>← Back</button>
+          <button onClick={() => setAuditStep('list')} style={{ ...btnS, padding:'8px 14px', fontSize:13 }}>← Back</button>
           <div style={{ flex:1 }}>
             <h2 style={{ margin:0, fontFamily:f1, fontSize:20, color:B.navy }}>Audit: {auditLocation}</h2>
-            <p style={{ margin:'4px 0 0', color:B.textLight, fontSize:13 }}>{confirmedCount} of {auditItems.length} items reviewed</p>
+            <p style={{ margin:'4px 0 0', color:B.textLight, fontSize:13 }}>{reviewed} of {auditItems.length} items reviewed</p>
           </div>
           <button onClick={completeAudit} disabled={saving} style={{ ...btnP, padding:'10px 18px' }}>
             {saving ? 'Saving...' : 'Complete Audit'}
@@ -201,7 +228,7 @@ export function AccountabilityPage({ store, userProfile }) {
         {/* Progress bar */}
         <div style={{ background:B.sand, borderRadius:99, height:8, marginBottom:24, overflow:'hidden' }}>
           <div style={{ height:'100%', borderRadius:99, background:B.teal, transition:'width 0.3s ease-out',
-            width: `${auditItems.length ? (confirmedCount / auditItems.length) * 100 : 0}%` }} />
+            width: `${auditItems.length ? (reviewed / auditItems.length) * 100 : 0}%` }} />
         </div>
 
         {auditItems.length === 0 && (
@@ -226,7 +253,8 @@ export function AccountabilityPage({ store, userProfile }) {
                 <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', gap:12, flexWrap:'wrap' }}>
                   <div style={{ flex:1 }}>
                     <div style={{ fontFamily:f1, fontWeight:600, fontSize:14, color:B.navy }}>{item.description}</div>
-                    <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>{item.itemId} · {item.status}</div>
+                    <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>{item.itemId} · {stockBadge(item).label}</div>
+                    {itemStock(item).quantity > 1 && <div style={{ fontSize:13, color:B.textDark, marginTop:4 }}><strong>{itemStock(item).free} should be here</strong> of {itemStock(item).quantity} ({stockBreakdown(item)})</div>}
                   </div>
                   <div style={{ display:'flex', gap:6, flexShrink:0, flexWrap:'wrap' }}>
                     {[
@@ -261,7 +289,7 @@ export function AccountabilityPage({ store, userProfile }) {
 
         <div style={{ marginTop:24, textAlign:'center' }}>
           <button onClick={completeAudit} disabled={saving} style={{ ...btnP, padding:'12px 28px' }}>
-            {saving ? 'Saving...' : `Complete Audit (${auditItems.length - confirmedCount} unchecked)`}
+            {saving ? 'Saving...' : `Complete Audit (${auditItems.length - reviewed} unchecked)`}
           </button>
         </div>
       </div>
@@ -293,7 +321,7 @@ export function AccountabilityPage({ store, userProfile }) {
       {/* Action buttons */}
       <div style={{ display:'flex', gap:10, marginBottom:28, flexWrap:'wrap' }}>
         {canRunAudit && (
-          <button onClick={() => setAuditStep('setup')} style={{ ...btnP, display:'flex', alignItems:'center', gap:8 }}>
+          <button onClick={() => { setNewLocation(''); setAuditStep('setup'); }} style={{ ...btnP, display:'flex', alignItems:'center', gap:8 }}>
             <EmojiIcon emoji="📋" decorative /> Start New Audit
           </button>
         )}
@@ -307,6 +335,14 @@ export function AccountabilityPage({ store, userProfile }) {
           </button>
         )}
       </div>
+
+      {unfinished && (
+        <div style={{ background:B.goldLight, border:'1px solid '+B.gold, borderRadius:12, padding:'14px 18px', marginBottom:24, display:'flex', alignItems:'center', gap:12, flexWrap:'wrap' }}>
+          <div style={{ flex:'1 1 200px', fontSize:14, color:B.navy }}><strong>Unfinished audit: {auditLocation}</strong><div style={{ fontSize:13, color:B.textMid }}>{reviewed} of {auditItems.length} items reviewed on this device</div></div>
+          <button onClick={resumeAudit} style={{ ...btnP, padding:'8px 16px', fontSize:13 }}>Resume</button>
+          <button onClick={discardAudit} style={{ ...btnS, padding:'8px 16px', fontSize:13 }}>Discard</button>
+        </div>
+      )}
 
       {/* Audit history */}
       <h3 style={{ margin:'0 0 12px', fontFamily:f1, fontSize:17, color:B.navy }}>Audit History</h3>
@@ -344,20 +380,21 @@ export function AccountabilityPage({ store, userProfile }) {
       )}
 
       {/* Setup modal */}
-      <Modal open={auditStep === 'setup'} onClose={resetAudit} title="Start New Audit">
+      <Modal open={auditStep === 'setup'} onClose={() => setAuditStep('list')} title="Start New Audit">
         <FF label="Location to Audit">
-          <select value={auditLocation} onChange={e => setAuditLocation(e.target.value)} style={inp}>
+          <select value={newLocation} onChange={e => setNewLocation(e.target.value)} style={inp}>
             <option value="">Select a location...</option>
             {locations.map(l => <option key={l}>{l}</option>)}
           </select>
         </FF>
-        {auditLocation && (
+        {newLocation && (
           <p style={{ color:B.textLight, fontSize:13, margin:'4px 0 16px' }}>
-            {auditItems.length} item{auditItems.length !== 1 ? 's' : ''} expected at this location
+            {setupCount} item{setupCount !== 1 ? 's' : ''} expected at this location
           </p>
         )}
-        <button onClick={() => { setAuditProgress({}); setAuditedIds(auditItems.map(i => i._docId)); setAuditStep('scanning'); }}
-          disabled={!auditLocation} style={{ ...btnP, width:'100%', opacity:auditLocation ? 1 : 0.5 }}>
+        {unfinished && <p style={{ color:'#96750E', fontSize:13, fontWeight:600, margin:'0 0 16px' }}>Beginning a new audit clears the unfinished one for {auditLocation}. Close this and choose Resume to keep it.</p>}
+        <button onClick={beginAudit}
+          disabled={!newLocation} style={{ ...btnP, width:'100%', opacity:newLocation ? 1 : 0.5 }}>
           Begin Audit
         </button>
       </Modal>
@@ -403,7 +440,7 @@ export function AccountabilityPage({ store, userProfile }) {
                 return (
                   <div key={i} style={{ display:'flex', alignItems:'center', gap:12, padding:'8px 12px', background:bg, borderRadius:8, fontSize:13 }}>
                     <span>{icon}</span>
-                    <span style={{ flex:1, color:B.textDark }}>{item.description}</span>
+                    <span style={{ flex:1, color:B.textDark }}>{item.description}{item.quantity > 1 && ` (${item.expectedOnShelf} of ${item.quantity} should be here)`}</span>
                     <span style={{ color:B.textLight, fontSize:11 }}>{item.itemId}</span>
                     {item.notes && <span style={{ color:B.textLight, fontStyle:'italic', fontSize:12 }}>{item.notes}</span>}
                   </div>
@@ -435,7 +472,7 @@ export function AccountabilityPage({ store, userProfile }) {
                 View this audit
               </button>
               {canRunAudit && (
-                <button onClick={() => { setAuditSuccess(null); setAuditStep('setup'); }} style={{ ...btnS, width:'100%' }}>
+                <button onClick={() => { setAuditSuccess(null); setNewLocation(''); setAuditStep('setup'); }} style={{ ...btnS, width:'100%' }}>
                   Start another audit
                 </button>
               )}
@@ -484,7 +521,7 @@ export function AccountabilityPage({ store, userProfile }) {
             <div style={{ background:B.tealPale, borderRadius:10, padding:'10px 14px', marginBottom:20, display:'flex', alignItems:'center', gap:10 }}>
               <div>
                 <div style={{ fontFamily:f1, fontWeight:600, color:B.teal, fontSize:14 }}>{chainItem.description}</div>
-                <div style={{ color:B.textLight, fontSize:12, marginTop:2 }}>{chainItem.itemId} · {chainItem.status} · {chainItem.location}</div>
+                <div style={{ color:B.textLight, fontSize:12, marginTop:2 }}>{chainItem.itemId} · {stockBadge(chainItem).label} · {chainItem.location}</div>
               </div>
               <button onClick={() => { setChainItem(null); setChainSearch(''); }}
                 style={{ marginLeft:'auto', background:'none', border:'none', color:B.textLight, cursor:'pointer', fontSize:18 }}>&times;</button>
@@ -521,10 +558,11 @@ export function AccountabilityPage({ store, userProfile }) {
                       <div style={{ fontSize:12, color:B.textLight }}>{formatDateTime(log.timestamp)} · {log.performedByName}</div>
                       {log.details?.person && (
                         <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>
-                          → {log.details.person}{log.details.ministry ? ` (${log.details.ministry})` : ''}
-                          {log.details.expectedReturn ? ` · Due ${formatDate(log.details.expectedReturn)}` : ''}
+                          → {log.details.person}{log.details.qty > 1 ? ` × ${log.details.qty}` : ''}{log.details.ministry ? ` (${log.details.ministry})` : ''}
+                          {log.details.expectedReturn ? ` · Due ${formatDue(log.details.expectedReturn)}` : ''}
                         </div>
                       )}
+                      {log.details?.returnedBy && <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>← {log.details.returnedBy}{log.details.qty > 1 ? ` × ${log.details.qty}` : ''}{log.details.damaged ? ` (${log.details.damaged} damaged)` : ''}</div>}
                       {log.details?.condition && <div style={{ fontSize:12, color:B.textLight }}>Condition: {log.details.condition}</div>}
                       {log.details?.reason && <div style={{ fontSize:12, color:B.textLight }}>Reason: {log.details.reason}</div>}
                       {log.details?.notes && <div style={{ fontSize:12, color:B.textLight, fontStyle:'italic' }}>{log.details.notes}</div>}
@@ -536,6 +574,7 @@ export function AccountabilityPage({ store, userProfile }) {
           </div>
         )}
       </Modal>
+      <ConfirmHost />
     </div>
   );
 }

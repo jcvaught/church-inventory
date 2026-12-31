@@ -1,4 +1,5 @@
 import { localDateStr } from './date.js';
+import { itemStock } from '../lib/itemStock.js';
 
 /** One CSV cell. Text starting with = + - @ (or a tab/return) is a formula to a
  *  spreadsheet, so it gets a leading apostrophe and stays text. Numbers are left alone. */
@@ -12,7 +13,8 @@ export function csvCell(value) {
 const csvTable = (cols, records) =>
   [cols.join(','), ...records.map(r => cols.map(c => csvCell(r[c])).join(','))].join('\n');
 
-export const itemsCSV = (items) => csvTable(['itemId','description','location','spot','roomName','ministry','status','condition','tags','assignedTo','checkOutDate','expectedReturn','notes'], items);
+export const itemsCSV = (items) => csvTable(['itemId','description','location','spot','roomName','ministry','quantity','available','inRepair','status','condition','tags','assignedTo','checkOutDate','expectedReturn','notes'],
+  items.map(i => { const { quantity, free, repairQty } = itemStock(i); return { ...i, quantity, available: free, inRepair: repairQty }; }));
 export const suppliesCSV = (supplies) => csvTable(['supplyId','description','location','spot','roomName','ministry','quantity','minQuantity','unit','tags','notes'], supplies);
 
 export function exportItemsCSV(items) {

@@ -11,6 +11,7 @@ import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportSuppliesCSV } from '../utils/csv.js';
 import { isCounted, isLowStock, stockLevel, stockText, parseCount } from '../lib/supplyStock.js';
 import { matchesSearch, liveFilter, locationForSpace, generateId, canonicalSpot, placeText, changedPlace } from '../lib/inventoryView.js';
+import { wholeUnits } from '../lib/itemStock.js';
 import { SpotField } from '../components/SpotField.jsx';
 import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { canManageSupply } from '../utils/roleHelpers.js';
@@ -89,7 +90,7 @@ export function SuppliesPage({ store, userProfile }) {
   const tagFilter = liveFilter(chosenTag, tagOptions, "");
   const [newTagInput, setNewTagInput] = useState("");
   const [showMoveToItem, setShowMoveToItem] = useState(null);
-  const [moveItemForm, setMoveItemForm] = useState({ itemId: "", notes: "" });
+  const [moveItemForm, setMoveItemForm] = useState({ itemId: "", notes: "", quantity: "1" });
 
 
   const history = useRecordHistory(store, showHistory, showHistory?.supplyId);
@@ -276,8 +277,11 @@ export function SuppliesPage({ store, userProfile }) {
     const id = moveItemForm.itemId.trim();
     if (id.length < 3) { flashError("Item ID must be at least 3 characters."); return; }
     if (items.some(i => i.itemId === id)) { flashError("An item with that ID already exists."); return; }
+    const quantity = wholeUnits(moveItemForm.quantity);
+    if (!quantity) { flashError("Quantity must be a whole number of 1 or more."); return; }
     setSaving(true);
-    const ok = await moveSupplyToItem(showMoveToItem._docId, { itemId: id, notes: moveItemForm.notes }, userId);
+    // An untouched count is read from the current record when it moves.
+    const ok = await moveSupplyToItem(showMoveToItem._docId, { itemId: id, notes: moveItemForm.notes, quantity: quantity === showMoveToItem.quantity ? undefined : quantity }, userId);
     setSaving(false);
     if (!ok) return;
     setShowMoveToItem(null);
@@ -575,8 +579,8 @@ export function SuppliesPage({ store, userProfile }) {
         <button onClick={handleEditSupply} disabled={saving||!editSupForm.description.trim()} style={{ ...btnP, width:"100%", opacity:(saving||!editSupForm.description.trim())?.5:1, marginTop:4 }}>
           {saving ? "Saving..." : "Save Changes"}
         </button>
-        {isAdmin && (
-          <button type="button" onClick={()=>{ const autoId = generateId(showEditSupply.description||"", records); setShowEditSupply(null); setMoveItemForm({ itemId:autoId, notes:"" }); setShowMoveToItem(showEditSupply); }} style={{ background:"none", border:"none", color:B.textLight, fontSize:12, cursor:"pointer", width:"100%", marginTop:8, fontFamily:f1 }}>
+        {canManageSupply(userProfile) && (
+          <button type="button" onClick={()=>{ const autoId = generateId(showEditSupply.description||"", records); setShowEditSupply(null); setMoveItemForm({ itemId:autoId, notes:"", quantity:String(wholeUnits(showEditSupply.quantity) || 1) }); setShowMoveToItem(showEditSupply); }} style={{ background:"none", border:"none", color:B.textLight, fontSize:12, cursor:"pointer", width:"100%", marginTop:8, fontFamily:f1 }}>
             Move to Inventory →
           </button>
         )}
@@ -585,13 +589,17 @@ export function SuppliesPage({ store, userProfile }) {
       {/* ═══ MOVE TO INVENTORY MODAL ═══ */}
       <Modal open={!!showMoveToItem} onClose={()=>setShowMoveToItem(null)} title={`Move to Inventory: ${showMoveToItem?.description||""}`}>
         <p style={{ fontSize:13, color:B.textMid, marginBottom:16 }}>
-          Description, location, spot, ministry, tags, and notes will carry over. The supply record will be permanently deleted.
+          Description, count, location, spot, ministry, tags, and notes will carry over. The supply record will be permanently deleted.
         </p>
         <FF label="Item ID" required>
           <input style={{...inp, fontFamily:"monospace", letterSpacing:1}} value={moveItemForm.itemId} onChange={e=>setMoveItemForm({...moveItemForm, itemId:e.target.value.toUpperCase()})} placeholder="Auto-filled from description" autoFocus/>
         </FF>
-        <FF label="Notes (optional)">
-          <textarea style={{...inp, minHeight:60, resize:"vertical"}} value={moveItemForm.notes} onChange={e=>setMoveItemForm({...moveItemForm, notes:e.target.value})} placeholder="Any notes for the new item record…"/>
+        <FF label="Quantity">
+          <input style={inp} type="number" inputMode="numeric" min="1" step="1" value={moveItemForm.quantity} onChange={e=>setMoveItemForm({...moveItemForm, quantity:e.target.value})}/>
+          {showMoveToItem && !wholeUnits(showMoveToItem.quantity) && <div style={{ fontSize:12, color:B.textLight, marginTop:4 }}>This supply has {isCounted(showMoveToItem) ? `a count of ${showMoveToItem.quantity}` : "no count"}. An item needs a whole number of 1 or more.</div>}
+        </FF>
+        <FF label="Notes (replaces the current notes)">
+          <textarea style={{...inp, minHeight:60, resize:"vertical"}} value={moveItemForm.notes} onChange={e=>setMoveItemForm({...moveItemForm, notes:e.target.value})} placeholder="Leave blank to keep the supply's notes"/>
         </FF>
         <button onClick={handleMoveToItem} disabled={saving||moveItemForm.itemId.trim().length < 3} style={{ ...btnP, width:"100%", opacity:(saving||moveItemForm.itemId.trim().length < 3)?.5:1, marginTop:4 }}>
           {saving ? "Moving…" : "Move to Inventory"}

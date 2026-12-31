@@ -33,14 +33,31 @@ function ymdAddDays(ymd, n) {
 const idOf = (doc) => doc._docId || doc.id || null;
 function mk(kind, severity, fields) { return { kind, severity, ...fields }; }
 
+// Copy of itemLoans in src/lib/itemStock.js (pinned by the parity test). `loans` is the
+// truth once it exists; without it a Checked Out item is one loan of its whole quantity.
+const LEGACY_LOAN = 'legacy';
+const unitsOf = (v) => (Number.isSafeInteger(Number(v)) && Number(v) >= 1 ? Number(v) : 1);
+function itemLoans(item) {
+  if (item.status === 'Disposed') return [];
+  if (item.loans) {
+    return Object.entries(item.loans).map(([id, loan]) => ({ ...loan, id }))
+      .sort((a, b) => ((a.date || '') + a.id < (b.date || '') + b.id ? -1 : 1));
+  }
+  if (item.status !== 'Checked Out' && item.status !== 'In Use') return [];
+  return [{
+    id: LEGACY_LOAN, person: item.assignedTo || '', qty: unitsOf(item.quantity), date: item.checkOutDate || '',
+    returnDate: item.expectedReturn || '', purpose: item.checkOutPurpose || '', ministry: '', reservationId: null, by: '',
+  }];
+}
+
 function collectItemOverdue(ctx) {
   const { items, todayStr } = ctx;
-  return items
-    .filter(i => i.status === 'Checked Out' && i.expectedReturn && i.expectedReturn < todayStr)
-    .map(i => mk('item_overdue', 'critical', {
-      id: `item_overdue:${idOf(i)}`, title: i.description || 'Item',
-      dueDate: i.expectedReturn, subjectRef: idOf(i), link: `?item=${idOf(i)}`,
-    }));
+  return items.filter(i => i.loans || i.status !== 'In Use').flatMap(i => itemLoans(i)
+    .filter(l => l.returnDate && l.returnDate < todayStr)
+    .map(l => mk('item_overdue', 'critical', {
+      id: `item_overdue:${idOf(i)}:${l.id}`, title: i.description || 'Item', dueDate: l.returnDate,
+      count: l.qty, person: l.person || '', subjectRef: idOf(i), loanId: l.id, link: `?item=${idOf(i)}`,
+    })));
 }
 
 // Copies of isCounted / isLowStock in src/lib/supplyStock.js (pinned by
@@ -301,7 +318,7 @@ function isDigestCacheUsable(cached, weekKey) {
 }
 
 module.exports = {
-  isCounted, isLowStock,
+  isCounted, isLowStock, itemLoans,
   DIGEST_POLICY_VERSION, digestVisibleTasks, isDigestCacheUsable,
   THRESHOLDS, EXPIRY_CRITICAL_DAYS, EXPIRY_WARNING_DAYS,
   ATTENTION_KINDS, ATTENTION_SEVERITIES, ymdAddDays,

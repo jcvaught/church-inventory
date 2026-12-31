@@ -10,8 +10,8 @@ re-rank it with John before starting #2.
 
 0a. **Inventory hub fixes (COH-018)**: Batches 0–2 shipped 2026-12-24 (Gemini review of Batch 2 owed, quota resets ~12-27); Batch 3 is planned in
    `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Next is Batch 3 (form labels).
-0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: **Batches A and B shipped 2026-12-31** (spots, search, renames;
-   uncounted supplies, ministry renames; see CHANGELOG): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch C. Gemini review of Batch B owed (quota ran out).
+0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: **Batches A, B and C shipped 2026-12-31** (spots, search, renames;
+   uncounted supplies, ministry renames; quantities and partial borrowing; see CHANGELOG): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch D. Gemini reviews of B and C owed (quota ran out).
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
    `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name

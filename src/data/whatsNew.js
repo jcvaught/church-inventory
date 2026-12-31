@@ -5,6 +5,12 @@
 export const WHATS_NEW = [
   {
     date: '2026-12-31',
+    tag: 'New',
+    title: 'Inventory: keep many of one thing, and lend out some of them',
+    body: "An item can now have a quantity, like 44 folding chairs on one record. Check out 10 to one person and 5 to another; the item shows who has how many, when each is due, and how many are still free. Take back some at a time, send only the damaged ones to repair, retire a few, and change a due date without returning anything. The Dashboard lists each borrower separately. Managers can now move things between Items and Supplies, and a half-finished audit can be picked up where you left off.",
+  },
+  {
+    date: '2026-12-31',
     tag: 'Improved',
     title: 'Supplies: no count needed, and low-stock alerts are optional',
     body: "You can add a supply before anyone has counted it. It shows \"Not counted\" instead of a false \"out of stock\", and anyone can click Set count when they've counted it. Leave the minimum blank if you don't want a low-stock alert. The Dashboard shows the first 10 low supplies with a link to the rest. Renaming a ministry in Settings now updates the items, supplies, reservations and people that use it, and one that's still in use can't be removed by accident.",

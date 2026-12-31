@@ -2,6 +2,7 @@ import { useState, useMemo, useContext } from 'react';
 import { B, f1, f2 } from '../components/brand/tokens.js';
 import { ITEM_STATUS } from '../utils/constants.js';
 import { computeAttention } from '../lib/attention.js';
+import { hasStatus, itemStock } from '../lib/itemStock.js';
 import { Badge } from '../components/primitives/Badge.jsx';
 import { Stat } from '../components/primitives/Stat.jsx';
 import { MobileCtx, useBreakpoint } from '../hooks/useMobile.js';
@@ -28,10 +29,10 @@ export function Dashboard({ store, userProfile, canSeeJobHub, onShowLowStock }) 
   const activeItems = useMemo(() => items.filter(i => i.status !== ITEM_STATUS.DISPOSED), [items]);
   const counts = useMemo(() => ({
     total: activeItems.length,
-    avail: activeItems.filter(i => i.status === ITEM_STATUS.AVAILABLE).length,
-    inUse: activeItems.filter(i => i.status === ITEM_STATUS.IN_USE).length,
-    co: activeItems.filter(i => i.status === ITEM_STATUS.CHECKED_OUT).length,
-    repair: activeItems.filter(i => i.status === ITEM_STATUS.UNDER_REPAIR).length,
+    avail: activeItems.filter(i => hasStatus(i, ITEM_STATUS.AVAILABLE)).length,
+    inUse: activeItems.filter(i => hasStatus(i, ITEM_STATUS.IN_USE)).length,
+    co: activeItems.filter(i => hasStatus(i, ITEM_STATUS.CHECKED_OUT)).length,
+    repair: activeItems.filter(i => hasStatus(i, ITEM_STATUS.UNDER_REPAIR)).length,
   }), [activeItems]);
 
   const today = useMemo(() => localDateStr(new Date()), []);
@@ -49,8 +50,12 @@ export function Dashboard({ store, userProfile, canSeeJobHub, onShowLowStock }) 
   const myName = userProfile?.name || "";
   const isAdmin = userProfile?.role === "admin";
   const isManager = userProfile?.role === "manager";
-  const checkedOut = useMemo(() => activeItems.filter(i => i.status === ITEM_STATUS.CHECKED_OUT), [activeItems]);
-  const displayedCheckouts = useMemo(() => myCheckouts ? checkedOut.filter(i => i.assignedTo === myName) : checkedOut, [myCheckouts, checkedOut, myName]);
+  // One row per loan: an item with several borrowers has a row, and a due date, for each.
+  const checkedOut = useMemo(() => activeItems.filter(i => hasStatus(i, ITEM_STATUS.CHECKED_OUT)).flatMap(item => {
+    const { loans, quantity } = itemStock(item);
+    return loans.map(loan => ({ key: `${item._docId}:${loan.id}`, item, loan, who: [loan.person, quantity > 1 && `${loan.qty} of ${quantity}`].filter(Boolean).join(', ') }));
+  }), [activeItems]);
+  const displayedCheckouts = useMemo(() => myCheckouts ? checkedOut.filter(r => r.loan.person === myName) : checkedOut, [myCheckouts, checkedOut, myName]);
   // F4: the "needs attention" membership (overdue / low-stock / pending) now comes
   // from the shared attention collectors (src/lib/attention.js) — the SAME predicates
   // the AI digest + weekly email use — instead of inline copies. Cards still render
@@ -60,10 +65,10 @@ export function Dashboard({ store, userProfile, canSeeJobHub, onShowLowStock }) 
     for (const a of computeAttention(
       { todayStr: today, hasHub: () => true, items, supplies, reservations },
       { kinds: ['item_overdue', 'low_stock', 'reservation_pending'] }
-    )) (byKind[a.kind] ||= new Set()).add(a.subjectRef);
+    )) (byKind[a.kind] ||= new Set()).add(a.loanId ? `${a.subjectRef}:${a.loanId}` : a.subjectRef);
     return byKind;
   }, [today, items, supplies, reservations]);
-  const overdue = useMemo(() => checkedOut.filter(i => attentionIds.item_overdue?.has(i._docId)), [checkedOut, attentionIds]);
+  const overdue = useMemo(() => checkedOut.filter(r => attentionIds.item_overdue?.has(r.key)), [checkedOut, attentionIds]);
   const lowStock = useMemo(() => supplies.filter(c => attentionIds.low_stock?.has(c._docId)), [supplies, attentionIds]);
   const pendingRes = useMemo(() => reservations.filter(r => attentionIds.reservation_pending?.has(r._docId)), [reservations, attentionIds]);
 
@@ -93,14 +98,14 @@ export function Dashboard({ store, userProfile, canSeeJobHub, onShowLowStock }) 
             Overdue Items ({overdue.length})
           </h3>
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
-            {overdue.map(item => {
-              const daysOver = Math.ceil((new Date(today) - new Date(item.expectedReturn)) / 86400000);
+            {overdue.map(({ key, item, loan, who }) => {
+              const daysOver = Math.ceil((new Date(today) - new Date(loan.returnDate)) / 86400000);
               return (
-                <div key={item._docId} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 14px", borderRadius:10, background:B.white, flexWrap:"wrap", gap:8 }}>
+                <div key={key} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"10px 14px", borderRadius:10, background:B.white, flexWrap:"wrap", gap:8 }}>
                   <div>
                     <span style={{ fontWeight:600, fontSize:14 }}>{item.description}</span>
                     <span style={{ color:B.textLight, fontSize:13, marginLeft:8 }}>{item.itemId}</span>
-                    {item.assignedTo && <span style={{ color:B.textMid, fontSize:13 }}> — {item.assignedTo}</span>}
+                    {who && <span style={{ color:B.textMid, fontSize:13 }}> — {who}</span>}
                   </div>
                   <span style={{ color:B.red, fontWeight:700, fontSize:13, fontFamily:f1 }}>{daysOver} day{daysOver!==1&&"s"} overdue</span>
                 </div>
@@ -176,12 +181,13 @@ export function Dashboard({ store, userProfile, canSeeJobHub, onShowLowStock }) 
         </div>
         {displayedCheckouts.length === 0 ? <p style={{ color:B.textLight, fontSize:14 }}>{myCheckouts ? "You have no items checked out." : "No items currently checked out."}</p> :
           <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
-            {displayedCheckouts.map(item => (
-              <div key={item._docId} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"12px 16px", borderRadius:10, background:B.goldLight, border:"1px solid #E8DFC0", flexWrap:"wrap", gap:8 }}>
+            {displayedCheckouts.map(({ key, item, loan, who }) => (
+              <div key={key} style={{ display:"flex", alignItems:"center", justifyContent:"space-between", padding:"12px 16px", borderRadius:10, background:B.goldLight, border:"1px solid #E8DFC0", flexWrap:"wrap", gap:8 }}>
                 <div>
                   <span style={{ fontWeight:600, fontSize:14 }}>{item.description}</span>
                   <span style={{ color:B.textLight, fontSize:13, marginLeft:8 }}>{item.itemId}</span>
-                  {item.assignedTo && <span style={{ color:B.textMid, fontSize:13 }}> — {item.assignedTo}</span>}
+                  {who && <span style={{ color:B.textMid, fontSize:13 }}> — {who}</span>}
+                  {loan.returnDate && <span style={{ color:B.textLight, fontSize:12 }}> · due {loan.returnDate}</span>}
                 </div>
                 <Badge status="Checked Out" />
               </div>

@@ -28,6 +28,7 @@
 import { EXPIRY_CRITICAL_DAYS, EXPIRY_WARNING_DAYS } from './people.js';
 import thresholds from './attention-thresholds.json' with { type: 'json' };
 import { isLowStock } from './supplyStock.js';
+import { overdueLoans } from './itemStock.js';
 
 export const ATTENTION_KINDS = [
   'item_overdue',           // checked-out inventory item past its expected return
@@ -64,18 +65,21 @@ function item(kind, severity, fields) {
 // collector for an inactive hub returns []. Inventory (items/supplies) is the
 // always-on free base, so its collectors are never hub-gated.
 
-/** Overdue checked-out inventory items (always-on base hub). */
+/** Overdue checked-out inventory items, one per loan: each borrower has their own due
+ *  date (always-on base hub). */
 export function collectItemOverdue(ctx) {
   const { items, todayStr } = ctx;
-  return items
-    .filter(i => i.status === 'Checked Out' && i.expectedReturn && i.expectedReturn < todayStr)
-    .map(i => item('item_overdue', 'critical', {
-      id: `item_overdue:${idOf(i)}`,
+  return items.filter(i => i.loans || i.status !== 'In Use').flatMap(i => overdueLoans(i, todayStr)
+    .map(l => item('item_overdue', 'critical', {
+      id: `item_overdue:${idOf(i)}:${l.id}`,
       title: i.description || 'Item',
-      dueDate: i.expectedReturn,
+      dueDate: l.returnDate,
+      count: l.qty,
+      person: l.person || '',
       subjectRef: idOf(i),
+      loanId: l.id,
       link: `?item=${idOf(i)}`,
-    }));
+    })));
 }
 
 /** Low-stock supplies (always-on base hub). Never one that is not counted or has

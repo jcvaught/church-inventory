@@ -6,6 +6,21 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-31 — Item quantities and partial borrowing (COH-020 Batch C)
+
+Items carry `quantity`, `loans` (a map on the item) and `repairQty`. `src/lib/itemStock.js` is the one reader and `transitionItem` the one
+writer, inside a transaction, so two people cannot take the same units. The older fields are still written as a summary; a record without
+`loans` reads as one loan of the whole quantity, so nothing was converted. No rules or index change.
+**New:** check out, return, repair and retire some of several (partial retire has Undo); each loan has its own due date, which can be
+changed; damaged returns send only those units to repair; bulk checkout asks how many of each; bulk return skips items with several
+borrowers and says so. Quantity in Add, Edit and Duplicate, in both moves, the CSVs, the printed list, the location report and audits
+(which say how many should be on the shelf). Status filters and counts overlap: 24 of 44 free is both Available and Checked Out.
+**Changed:** an item on loan can no longer be retired, moved or deleted, nor one in repair moved or deleted. Managers may move between Items
+and Supplies. Dashboard and the attention engine count one overdue row per loan. Average days out pairs a return with its own checkout.
+Leaving an audit keeps its marks, and Resume picks it up; a failed save keeps them too.
+**Also fixed:** `FF` never linked its label to the field (it compared a cloned child), on every form in the app.
+Bundles and reservations still take one unit each (Batch D).
+
 ## 2026-12-31 — Supplies without a count; ministry renames carry their records (COH-020 Batch B)
 
 `quantity: null` = not counted, `minQuantity: null` = no alert. The rules live in `src/lib/supplyStock.js` (`isLowStock`, `stockLevel`, `changeStock`),

@@ -8,6 +8,7 @@ import { Stat } from '../../components/primitives/Stat.jsx';
 import { StatusDot } from '../../components/primitives/StatusDot.jsx';
 import { MobileCtx } from '../../hooks/useMobile.js';
 import { localDateStr } from '../../utils/date.js';
+import { itemStock, stockBadge } from '../../lib/itemStock.js';
 
 export function CoordinationPage({ store, userProfile }) {
   const {
@@ -52,8 +53,8 @@ export function CoordinationPage({ store, userProfile }) {
   const [savingNotif, setSavingNotif] = useState(false);
 
   // ── Bundle helpers ──
-  // The same test the store applies when it saves a checkout.
-  const isAvailable = (item) => !!item && (item.status || 'Available') === 'Available';
+  // The same test the store applies when it saves a checkout (a bundle takes one of each).
+  const isAvailable = (item) => !!item && itemStock(item).free > 0;
 
   function openCreateBundle() {
     setEditBundle(null);
@@ -253,7 +254,7 @@ export function CoordinationPage({ store, userProfile }) {
                           <span style={{ color: avail ? B.teal : B.red, fontSize: 10 }}>●</span>
                           <span style={{ flex: 1 }}>{bi.description}</span>
                           <span style={{ fontFamily: 'monospace', color: B.textLight }}>{bi.itemId}</span>
-                          {!avail && item && <span style={{ color: B.textLight, fontStyle: 'italic' }}>{item.status}</span>}
+                          {!avail && item && <span style={{ color: B.textLight, fontStyle: 'italic' }}>{stockBadge(item).label}</span>}
                           {!item && <span style={{ color: B.red, fontStyle: 'italic' }}>removed</span>}
                         </div>
                       );
@@ -358,7 +359,7 @@ export function CoordinationPage({ store, userProfile }) {
                   <input type="checkbox" checked={checked} onChange={() => toggleBundleItem(item)} style={{ cursor: 'pointer', flexShrink: 0 }} />
                   <span style={{ flex: 1, fontSize: 13, color: B.textDark }}>{item.description}</span>
                   <span style={{ fontSize: 11, fontFamily: 'monospace', color: B.textLight }}>{item.itemId}</span>
-                  <span style={{ fontSize: 11, color: item.status === 'Available' ? B.teal : B.textLight, fontWeight: 600 }}>{item.status}</span>
+                  <span style={{ fontSize: 11, color: isAvailable(item) ? B.teal : B.textLight, fontWeight: 600 }}>{stockBadge(item).label}</span>
                 </label>
               );
             })}
@@ -403,7 +404,7 @@ export function CoordinationPage({ store, userProfile }) {
                 <div key={bi.docId} style={{ display: 'flex', gap: 8, fontSize: 13, padding: '2px 0', color: bi.canCheckout ? B.textDark : B.textLight }}>
                   <span style={{ color: bi.canCheckout ? B.teal : B.red }}>{bi.canCheckout ? '✓' : '✕'}</span>
                   <span>{bi.description}</span>
-                  {!bi.canCheckout && <span style={{ fontStyle: 'italic' }}>({bi.item?.status || 'not found'} — will skip)</span>}
+                  {!bi.canCheckout && <span style={{ fontStyle: 'italic' }}>({bi.item ? stockBadge(bi.item).label : 'not found'} — will skip)</span>}
                 </div>
               ))}
             </div>

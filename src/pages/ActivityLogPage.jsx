@@ -10,8 +10,8 @@ import { EmojiIcon } from '../components/primitives/EmojiIcon.jsx';
 // "Load older" button below.
 
 const ACTION_HUB = {
-  add_item: "Inventory", edit_item: "Inventory", check_out: "Inventory", return: "Inventory", dispose: "Inventory", delete_item: "Inventory", mark_repair: "Inventory", mark_repaired: "Inventory",
-  add_supply: "Supplies", edit_supply: "Supplies", use_supply: "Supplies", restock: "Supplies", delete_supply: "Supplies",
+  add_item: "Inventory", edit_item: "Inventory", check_out: "Inventory", return: "Inventory", change_due: "Inventory", restore_item: "Inventory", dispose: "Inventory", delete_item: "Inventory", mark_repair: "Inventory", mark_repaired: "Inventory",
+  add_supply: "Supplies", edit_supply: "Supplies", use_supply: "Supplies", restock: "Supplies", set_count: "Supplies", delete_supply: "Supplies",
   post_job: "Jobs", update_job: "Jobs", delete_job: "Jobs", signup_job: "Jobs", withdraw_job: "Jobs", admin_remove_job: "Jobs", post_announcement: "Jobs", update_announcement: "Jobs", delete_announcement: "Jobs",
   add_task: "Tasks", update_task: "Tasks", complete_task: "Tasks", delete_task: "Tasks", create_template: "Tasks", delete_template: "Tasks",
   add_ticket: "Maintenance", update_ticket: "Maintenance",
@@ -21,7 +21,7 @@ const ACTION_HUB = {
 // not useful to volunteers or admins. Engineering reads them via Firestore /
 // Sentry. Stops leaks like "Removed Uid: jgHRMpU4xR…" appearing under a
 // withdraw row when an admin removes a volunteer.
-const HIDDEN_DETAIL_KEYS = new Set(['removedUid', 'addedUid', 'mentionedUid', 'uid', 'actorUid', 'targetUid']);
+const HIDDEN_DETAIL_KEYS = new Set(['removedUid', 'addedUid', 'mentionedUid', 'uid', 'actorUid', 'targetUid', 'loanId']);
 
 export function ActivityLogPage({ store, userProfile }) {
   const { activityLog, loadOlderActivityLog } = store;

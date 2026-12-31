@@ -325,9 +325,10 @@ export function HelpPage({ onBack }) {
                 'Spot (optional) — where inside that location, e.g. "Metal Cabinet Two". Spots already used there are suggested as you type.',
                 'Space (optional) — link the item to a reservable room (appears once you\'ve set up Spaces). Lets you filter inventory by room, see a per-room item count in Manage Spaces, and have the item suggested when someone books that room for an event.',
                 'Ministry — which ministry owns or uses it',
-                'Status — Available, Checked Out, In Use, Under Repair, or Disposed',
+                'Quantity — how many of these you keep as one record, e.g. 44 folding chairs. Use separate items when each one needs its own ID, photo, or history.',
+                'Status — Available, Checked Out, In Use, Under Repair, or Disposed. An item with several shows how many are free, e.g. "24 of 44 available"',
                 'Photo — optional; resized automatically before upload',
-                'Financial fields (optional) — purchase date, price, warranty expiry, estimated value',
+                'Financial fields (optional) — purchase date, price, warranty expiry, estimated value. With a quantity above 1, enter the price and value for all of them together',
                 'Tags — for filtering and search; type a new tag name and click + Add to create one on the spot',
                 'Notes — free-form text',
               ]} />
@@ -337,6 +338,8 @@ export function HelpPage({ onBack }) {
             <Accordion title="Checking out and returning items">
               <P>Open an item and click <strong>Check Out</strong>. Enter who has it and an optional due date. The status changes to <em>Checked Out</em> and the action is logged.</P>
               <P>To return, open the item and click <strong>Return</strong>. You'll be asked for the item's condition. If you choose <strong>Damaged</strong>, the item moves to <em>Under Repair</em> instead of Available.</P>
+              <P><strong>Items with a quantity:</strong> say how many each person is taking. Open the item to see who has how many and when each is due. When returning, choose whose, how many came back, and how many of those are damaged; only the damaged ones go to repair.</P>
+              <P>To give someone longer, open the item and click <strong>Change</strong> (or <strong>Change due date</strong>) next to the due date. Nothing has to be returned first.</P>
               <Tip>Use <strong>Bulk Actions</strong> (☑ Select button) to check out or return multiple items at once.</Tip>
             </Accordion>
 
@@ -365,8 +368,8 @@ export function HelpPage({ onBack }) {
             <Accordion title="Bulk actions">
               <P>Click <strong>☑ Select</strong> in the toolbar to enter bulk mode. Checkboxes appear on each item card. Then:</P>
               <UL items={[
-                'Bulk Checkout — checks out all selected Available items (skips others with a warning)',
-                'Bulk Return — returns all selected checked-out items (single condition prompt)',
+                'Bulk Checkout — checks out all selected items that have one free (skips others with a warning). For items with a quantity, enter how many of each',
+                'Bulk Return — returns all selected checked-out items (single condition prompt). An item several people have is skipped: open it to choose whose is back',
                 'Bulk Location — moves all selected items to a new location, with an optional spot (left blank, the old spot is cleared)',
                 'Bulk Export — exports selected items to CSV',
               ]} />
@@ -374,7 +377,8 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Retiring vs. deleting items">
-              <P><strong>Retire</strong> marks an item as Disposed and moves it to the retired list — it stays in your records for history and reporting. Use this for equipment that is broken, lost, or decommissioned.</P>
+              <P><strong>Retire</strong> marks an item as Disposed and moves it to the retired list — it stays in your records for history and reporting. Use this for equipment that is broken, lost, or decommissioned. An item that is checked out must come back first.</P>
+              <P>For an item with a quantity, enter how many to retire. Retiring some lowers the quantity; retiring all of them moves the record to the retired list.</P>
               <P>Click <strong>Show retired items</strong> below the list to see them. Open one to see why and when it was retired. Admins and managers can click <strong>Restore</strong> to bring it back as Available.</P>
               <P><strong>Delete</strong> permanently removes the item from Firestore. Use this only to remove items that were added by mistake. Activity history is preserved in the Activity Log.</P>
               <P><RoleTag role="admin" /> The <strong>Delete</strong> button is in the item detail panel, admin only. A confirmation dialog shows before anything is removed.</P>
@@ -674,6 +678,8 @@ export function HelpPage({ onBack }) {
                 'Issue — item is present but has a problem (add notes)',
                 'Missing — item cannot be found',
               ]} />
+              <P>For an item with a quantity, the list says how many should be there, leaving out any that are checked out or in repair.</P>
+              <P>You can stop part way: your marks stay on this device, and <strong>Resume</strong> picks the audit up again.</P>
               <P>Complete the audit to save the results. Discrepancies are highlighted in the audit history.</P>
             </Accordion>
 
@@ -1110,7 +1116,7 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="What if someone added something to the wrong list — items vs. supplies?">
-              <P>Admins can move a record between lists without losing data. Open the supply's Edit modal and click <strong>Move to Inventory →</strong> at the bottom, or open an item's detail modal and click <strong>Move to Supplies →</strong> below the action buttons. Description, location, ministry, and tags carry over automatically — you just fill in the fields that differ between the two lists (Item ID and status for items; Supply ID, quantity, and unit for supplies). The original record is deleted once the new one is created.</P>
+              <P>Admins and managers can move a record between lists without losing data. Open the supply's Edit modal and click <strong>Move to Inventory →</strong> at the bottom, or open an item's detail modal and click <strong>Move to Supplies →</strong> below the action buttons. Description, count, location, spot, ministry, tags, and notes carry over — you just fill in the fields that differ between the two lists. An item that is checked out or in repair must be back first. The original record is deleted once the new one is created.</P>
             </Accordion>
 
             <Accordion title="How do I report a bug or request a feature?">

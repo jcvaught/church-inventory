@@ -4,6 +4,7 @@
 
 import { formatTimeRange } from './time.js';
 import { placeText } from '../lib/inventoryView.js';
+import { itemStock, stockBadge, hasStatus } from '../lib/itemStock.js';
 
 export function escapeHtml(str) {
   if (str == null) return '';
@@ -112,12 +113,13 @@ export function printInventory(items, churchName, groupBy = "location") {
     <div class="group">
       <div class="group-header">${escapeHtml(group)}</div>
       <table>
-        <thead><tr><th>ID</th><th>Description</th><th>Status</th><th>Condition</th><th>${groupBy === "location" ? "Spot" : "Place"}</th><th>Ministry</th><th>Assigned To</th><th>Notes</th></tr></thead>
+        <thead><tr><th>ID</th><th>Description</th><th>Qty</th><th>Status</th><th>Condition</th><th>${groupBy === "location" ? "Spot" : "Place"}</th><th>Ministry</th><th>Assigned To</th><th>Notes</th></tr></thead>
         <tbody>${groups[group].map(i => `
           <tr>
             <td class="mono">${escapeHtml(i.itemId)}</td>
             <td>${escapeHtml(i.description)}</td>
-            <td style="color:${statusColors[i.status]||"#333"};font-weight:600">${escapeHtml(i.status)}</td>
+            <td>${itemStock(i).quantity}</td>
+            <td style="color:${statusColors[stockBadge(i).status]||"#333"};font-weight:600">${escapeHtml(stockBadge(i).label)}</td>
             <td>${escapeHtml(i.condition)}</td>
             <td>${escapeHtml(groupBy === "location" ? i.spot : placeText(i))}</td>
             <td>${escapeHtml(i.ministry)}</td>
@@ -151,10 +153,10 @@ export function printInventory(items, churchName, groupBy = "location") {
   <div class="meta">Generated ${new Date().toLocaleDateString("en-US",{month:"long",day:"numeric",year:"numeric"})} · ${activeItems.length} active items · Grouped by ${groupBy}</div>
   <div class="summary">
     <div class="summary-item"><div class="num">${activeItems.length}</div><div class="lbl">Total</div></div>
-    <div class="summary-item"><div class="num" style="color:#2A7D6E">${activeItems.filter(i=>i.status==="Available").length}</div><div class="lbl">Available</div></div>
-    <div class="summary-item"><div class="num" style="color:#96750E">${activeItems.filter(i=>i.status==="Checked Out").length}</div><div class="lbl">Checked Out</div></div>
-    <div class="summary-item"><div class="num" style="color:#1A65C7">${activeItems.filter(i=>i.status==="In Use").length}</div><div class="lbl">In Use</div></div>
-    <div class="summary-item"><div class="num" style="color:#D94F4F">${activeItems.filter(i=>i.status==="Under Repair").length}</div><div class="lbl">Repair</div></div>
+    <div class="summary-item"><div class="num" style="color:#2A7D6E">${activeItems.filter(i=>hasStatus(i,"Available")).length}</div><div class="lbl">Available</div></div>
+    <div class="summary-item"><div class="num" style="color:#96750E">${activeItems.filter(i=>hasStatus(i,"Checked Out")).length}</div><div class="lbl">Checked Out</div></div>
+    <div class="summary-item"><div class="num" style="color:#1A65C7">${activeItems.filter(i=>hasStatus(i,"In Use")).length}</div><div class="lbl">In Use</div></div>
+    <div class="summary-item"><div class="num" style="color:#D94F4F">${activeItems.filter(i=>hasStatus(i,"Under Repair")).length}</div><div class="lbl">Repair</div></div>
   </div>
   <div class="no-print" style="margin-bottom:16px;display:flex;gap:8px">
     <button onclick="window.print()" style="padding:8px 18px;background:#2A7D6E;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px;font-weight:600">Print</button>

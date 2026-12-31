@@ -33,6 +33,7 @@ src/
 │   │   ├── StatusDot.jsx      ← Colored dot + accessible label (visible or sr-only) for status indicators; default role="img" + aria-label. Stops color-only conveyance (audit 2026-05-24 Phase 4)
 │   │   ├── EmojiIcon.jsx      ← Wraps an emoji in either decorative (aria-hidden) or semantic (role="img" + aria-label) mode. Use whenever an emoji appears in JSX (audit 2026-05-24 Phase 4)
 │   │   └── LapsedBanner.jsx / SubscribeButton.jsx ← COH-012: the day-91 state (app strip, in-hub card, blocked-create modal) and the one checkout path. Replaced UpgradeGate (a full-hub paywall), which no longer exists. Formerly: Optional `previewSrc`/`previewAlt` renders a hub screenshot above the card with a `mask-image` bottom fade (audit 2026-05-24 Phase 6). Subscribe + Contact buttons fire `window.posthog?.capture('upgrade_gate_click', { hubName, action })` — telemetry is try/catch'd so it never blocks Stripe checkout. JPEG previews live in `public/upgrade-previews/<hub>.jpg`.
+│   ├── ItemLoans.jsx          ← Who has an item, and the Return / Change due date / Repaired dialogs (mounted on open, follow the live record)
 │   ├── SEO.jsx                ← Reusable SEO component (react-helmet-async); sets title, description, canonical, OG tags, Twitter card, JSON-LD
 │   ├── UpdateBanner.jsx       ← "Update available — Reload / Later" card (bottom corner, clears mobile nav); shows when useVersionCheck detects a newer deploy. Mounted once in main.jsx (out of the anonymous ?jobs= path)
 │   └── AttentionPanel.jsx     ← Admin-only Dashboard panel; calls getAttentionDigest (AI "what needs attention this week") and renders summary + priority-tagged items + Refresh. The CF caches weekly; this just renders.
@@ -80,6 +81,9 @@ src/
 ├── lib/
 │   ├── inventoryView.js       ← Items/Supplies search, A–Z sort, spots, automatic IDs, remembered-filter fallback, Space→Location fill (pure, tested)
 │   ├── settingsLists.js       ← Rules for renaming/removing a Settings list entry; `followLocation` for an open audit (pure, tested)
+│   ├── itemStock.js           ← What an item's `quantity`/`loans`/`repairQty` mean: units free, badge text, overdue loans, status filters. Older records without `loans` read as one whole-item loan. `itemLoans` has a server twin in `functions/lib/attention.js` (pure, tested)
+│   ├── itemTransitions.js     ← The only rules for changing item stock (check out, return, repair, retire, move, delete…); run inside the store's transaction (pure, tested)
+│   ├── itemUsage.js           ← Checkout counts and average days out from the activity log, paired by `details.loanId` (pure, tested)
 │   ├── supplyStock.js         ← What a supply's count means (not counted / out / low) and how it may change; server twin of `isLowStock` in `functions/lib/attention.js` (pure, tested)
 │   ├── saveError.js           ← `describeError`: the plain sentence `handleErr` shows instead of Firestore's text
 │   ├── resilientListener.js   ← Pure retry/backoff state machine behind every Firestore listener (`RETRYABLE_LISTENER_CODES`, `createResilientListener`); binding = `utils/resilientSnapshot.js`. See the 🔴 listener pitfall below

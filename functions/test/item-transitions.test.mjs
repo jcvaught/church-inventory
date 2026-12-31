@@ -18,7 +18,7 @@ test('a stale return cannot act on a returned, repaired or retired item', () => 
 });
 test('return clears every checkout field; damaged goes to repair', () => {
   const good = transitionItem(out, 'return', { condition: 'Fair' }).updates;
-  assert.deepEqual(good, { status: 'Available', assignedTo: '', checkOutDate: '', expectedReturn: '', checkOutPurpose: '', condition: 'Fair' });
+  assert.deepEqual(good, { status: 'Available', assignedTo: '', checkOutDate: '', expectedReturn: '', checkOutPurpose: '', loans: {}, repairQty: 0, condition: 'Fair' });
   const bad = transitionItem(out, 'return', { condition: 'Damaged' }).updates;
   assert.equal(bad.status, 'Under Repair'); assert.equal(bad.repairIssue, 'Returned damaged'); assert.equal(bad.assignedTo, '');
 });
@@ -27,11 +27,12 @@ test('repaired resets only a Damaged condition', () => {
   assert.equal('condition' in transitionItem({ status: 'Under Repair', condition: 'Fair' }, 'repaired').updates, false);
   assert.ok(transitionItem({ status: 'Available' }, 'repaired').error);
 });
-test('retire clears the checkout; undo restores it and removes the retired fields', () => {
-  const r = transitionItem(out, 'retire', { reason: 'Lost', date: '2026-12-24', userId: 'u' }).updates;
-  assert.equal(r.assignedTo, '');
-  const u = transitionItem({ ...out, ...r }, 'unretire', { prior: out }).updates;
-  assert.equal(u.status, 'Checked Out'); assert.equal(u.assignedTo, 'Alice'); assert.equal(u.checkOutPurpose, 'Retreat'); assert.equal(u.disposedReason, null);
+test('an item on loan cannot be retired, so no loan is lost; undo removes the retired fields', () => {
+  assert.equal(transitionItem(out, 'retire', { reason: 'Lost', date: 'd', userId: 'u' }).error, 'Alice has this item. Return it before retiring it.');
+  const r = transitionItem({}, 'retire', { reason: 'Lost', date: 'd', userId: 'u' }).updates;
+  assert.equal(r.status, 'Disposed');
+  const u = transitionItem(r, 'unretire', { prior: {} }).updates;
+  assert.equal(u.status, 'Available'); assert.equal(u.disposedReason, null);
   assert.ok(transitionItem(out, 'unretire', { prior: out }).error);
 });
 test('retiring an item under repair clears the repair; undo restores it', () => {

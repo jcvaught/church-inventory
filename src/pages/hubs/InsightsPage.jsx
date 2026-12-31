@@ -10,6 +10,8 @@ import { MobileCtx } from '../../hooks/useMobile.js';
 import { localDateStr } from '../../utils/date.js';
 import { csvCell } from '../../utils/csv.js';
 import { isCounted, stockLevel, stockText } from '../../lib/supplyStock.js';
+import { itemStock, stockBadge } from '../../lib/itemStock.js';
+import { checkoutCounts, averageDaysOut } from '../../lib/itemUsage.js';
 import { Stat } from '../../components/primitives/Stat.jsx';
 import { DataTableDisclosure } from '../../components/primitives/DataTableDisclosure.jsx';
 import { EmojiIcon } from '../../components/primitives/EmojiIcon.jsx';
@@ -89,31 +91,8 @@ function SimpleTable({ headers, rows }) {
 /* ─── Utilization Section ─────────────────────────────────── */
 
 function UtilizationSection({ items, activityLog, isMobile }) {
-  const checkoutsByItem = useMemo(() => {
-    const map = {};
-    activityLog.filter(l => l.action === 'check_out').forEach(l => {
-      map[l.itemId] = (map[l.itemId] || 0) + 1;
-    });
-    return map;
-  }, [activityLog]);
-
-  const avgDurationByItem = useMemo(() => {
-    const checkouts = activityLog.filter(l => l.action === 'check_out').sort((a, b) => a.timestamp?.localeCompare(b.timestamp));
-    const returns = activityLog.filter(l => l.action === 'return').sort((a, b) => a.timestamp?.localeCompare(b.timestamp));
-    const durations = {};
-    returns.forEach(ret => {
-      const prior = [...checkouts].reverse().find(c => c.itemId === ret.itemId && c.timestamp < ret.timestamp);
-      if (!prior) return;
-      const days = (new Date(ret.timestamp) - new Date(prior.timestamp)) / 86400000;
-      if (!durations[ret.itemId]) durations[ret.itemId] = [];
-      durations[ret.itemId].push(days);
-    });
-    const result = {};
-    Object.entries(durations).forEach(([id, arr]) => {
-      result[id] = Math.round((arr.reduce((s, v) => s + v, 0) / arr.length) * 10) / 10;
-    });
-    return result;
-  }, [activityLog]);
+  const checkoutsByItem = useMemo(() => checkoutCounts(activityLog), [activityLog]);
+  const avgDurationByItem = useMemo(() => averageDaysOut(activityLog), [activityLog]);
 
   const itemsByUse = useMemo(() =>
     items.filter(i => i.status !== 'Disposed')
@@ -498,9 +477,9 @@ function LocationSection({ items, supplies, settings, isMobile }) {
 
   function exportCSV() {
     const rows = [
-      ['Type', 'ID', 'Description', 'Spot', 'Status / Qty', 'Ministry', 'Tags'],
-      ...locItems.map(i => ['Item', i.itemId, i.description, i.spot || '', i.status, i.ministry || '', (i.tags || []).join('; ')]),
-      ...locSupplies.map(s => ['Supply', s.supplyId, s.description, s.spot || '', stockText(s), s.ministry || '', (s.tags || []).join('; ')]),
+      ['Type', 'ID', 'Description', 'Spot', 'Quantity', 'Status / Qty', 'Ministry', 'Tags'],
+      ...locItems.map(i => ['Item', i.itemId, i.description, i.spot || '', itemStock(i).quantity, stockBadge(i).label, i.ministry || '', (i.tags || []).join('; ')]),
+      ...locSupplies.map(s => ['Supply', s.supplyId, s.description, s.spot || '', s.quantity ?? '', stockText(s), s.ministry || '', (s.tags || []).join('; ')]),
     ];
     const csv = rows.map(r => r.map(csvCell).join(',')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -544,12 +523,13 @@ function LocationSection({ items, supplies, settings, isMobile }) {
             {locItems.length === 0
               ? <p style={{ color: B.textLight, fontSize: 13 }}>No active items at this location.</p>
               : <SimpleTable
-                  headers={['ID', 'Description', 'Spot', 'Status', 'Ministry']}
+                  headers={['ID', 'Description', 'Spot', 'Qty', 'Status', 'Ministry']}
                   rows={locItems.map(i => [
                     <span key="id" style={{ fontFamily: 'monospace', fontSize: 12 }}>{i.itemId}</span>,
                     i.description,
                     i.spot || <span key="spot" style={{ color: B.textLight }}>—</span>,
-                    <span key="status" style={{ color: i.status === 'Available' ? B.teal : i.status === 'Checked Out' ? B.gold : B.textMid, fontWeight: 600, fontSize: 12 }}>{i.status}</span>,
+                    itemStock(i).quantity,
+                    <span key="status" style={{ color: { Available: B.teal, 'Checked Out': B.gold }[stockBadge(i).status] || B.textMid, fontWeight: 600, fontSize: 12 }}>{stockBadge(i).label}</span>,
                     i.ministry || <span key="ministry" style={{ color: B.textLight }}>—</span>,
                   ])}
                 />
@@ -669,23 +649,9 @@ export function InsightsPage({ store, userProfile: _userProfile }) {
 
   /* data for print report */
   const utilizationForPrint = useMemo(() => {
-    const map = {};
-    analyticsLog.filter(l => l.action === 'check_out').forEach(l => { map[l.itemId] = (map[l.itemId] || 0) + 1; });
-    const returns = analyticsLog.filter(l => l.action === 'return').sort((a, b) => a.timestamp?.localeCompare(b.timestamp));
-    const checkouts = analyticsLog.filter(l => l.action === 'check_out').sort((a, b) => a.timestamp?.localeCompare(b.timestamp));
-    const durations = {};
-    returns.forEach(ret => {
-      const prior = [...checkouts].reverse().find(c => c.itemId === ret.itemId && c.timestamp < ret.timestamp);
-      if (!prior) return;
-      const days = (new Date(ret.timestamp) - new Date(prior.timestamp)) / 86400000;
-      if (!durations[ret.itemId]) durations[ret.itemId] = [];
-      durations[ret.itemId].push(days);
-    });
-    return activeItems.map(i => ({
-      ...i,
-      checkouts: map[i.itemId] || 0,
-      avgDays: durations[i.itemId] ? Math.round(durations[i.itemId].reduce((s,v)=>s+v,0) / durations[i.itemId].length * 10) / 10 : null,
-    })).sort((a, b) => b.checkouts - a.checkouts);
+    const counts = checkoutCounts(analyticsLog), days = averageDaysOut(analyticsLog);
+    return activeItems.map(i => ({ ...i, checkouts: counts[i.itemId] || 0, avgDays: days[i.itemId] ?? null }))
+      .sort((a, b) => b.checkouts - a.checkouts);
   }, [activeItems, analyticsLog]);
 
   const ministryForPrint = useMemo(() => {

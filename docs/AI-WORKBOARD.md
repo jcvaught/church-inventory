@@ -23,11 +23,15 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ### COH-020 — Inventory quantities, spots, uncounted supplies, and FXCC's sheet import
 
-- Status: **In progress**. Batches A and B merged and deployed 2026-12-31. Next: Batch C, not started.
+- Status: **In progress**. Batches A, B and C merged 2026-12-31 (C receipts below). Next: Batch D, not started.
 - Batch B receipts: web `8dc9643` confirmed live in a browser; `getAttentionDigest`, `sendWeeklyAttentionDigest`, `sendWeeklyInsightsDigest`
   deployed after it, invokers intact (callable probe 401 JSON). Codex reviewed twice: dialog fix and manager check on removal added; two people
   renaming one entry to different names at once is accepted (CHANGELOG). **Gemini review owed** (quota ran out). The digests' first scheduled run
   on the new code had not happened when this was written.
+- Batch C: 325 unit and 180 handler tests; emulator run as admin, manager and member (member at phone width), including two people taking
+  the same units at once. Codex (`gpt-5.6-luna`, high; `gpt-5.6-terra` is no longer on the account) found six: four fixed; one was wrong
+  (a failed log write does not fail the save); one accepted (a tab from before the deploy can retire an item that has loans).
+  **Gemini review owed**, with Batch B's.
 - Plan: `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Owner: Claude · Reviewers: Codex, Gemini.
 - Scope: Items, Supplies, Reservations, Coordination, Dashboard, Insights, Accountability, Settings lists, `itemTransitions.js`, both `attention.js`.
   No rules change. The import writes production data and needs its own yes.

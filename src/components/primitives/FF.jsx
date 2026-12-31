@@ -26,9 +26,13 @@ export function FF({ label, required, error, children }) {
       ...(error ? { 'aria-invalid': true } : {}),
       ...(errorId ? { 'aria-describedby': errorId } : {}),
     };
-    enhanced = Children.map(children, (child) => (
-      child === first && isValidElement(child) ? cloneElement(child, extra) : child
-    ));
+    // `first` came from toArray, which clones, so it never equals the child seen here.
+    let done = false;
+    enhanced = Children.map(children, (child) => {
+      if (done || !isValidElement(child)) return child;
+      done = true;
+      return cloneElement(child, extra);
+    });
   }
 
   const labelContent = <>

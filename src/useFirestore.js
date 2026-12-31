@@ -18,6 +18,7 @@ import { taskQueryArms, mergeArchiveArms } from './utils/workQueries.js';
 import { activityLaneBounds, mergeActivityLanes } from './lib/activity-lanes.js';
 import { describeError } from './lib/saveError.js';
 import { transitionItem, isRowForRecord, mergeHistory } from './lib/itemTransitions.js';
+import { itemStock, wholeUnits } from './lib/itemStock.js';
 import { sortByName } from './lib/inventoryView.js';
 import { useSettingsLists } from './hooks/useSettingsLists.js';
 import { changeStock } from './lib/supplyStock.js';
@@ -599,63 +600,101 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
+  // Stock changes read the current record in the same transaction that writes it
+  // (rules in lib/itemTransitions.js). `extra` = other fields saved with the change.
+  // Returns { prior, updates }, or null when refused — setError has then shown why.
+  const runItemTransition = useCallback(async (docId, action, data, extra = {}) => {
+    const ref = doc(db, 'churches', churchId, 'items', docId);
+    const result = await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      const prior = snap.exists() ? snap.data() : null;
+      const { updates, error: reason } = transitionItem(prior, action, data);
+      if (reason) return { reason };
+      if (action === 'delete') tx.delete(ref);
+      else tx.update(ref, { ...extra, ...updates, updatedAt: new Date().toISOString() });
+      return { prior, updates };
+    });
+    if (result.reason) { setError(result.reason); return null; }
+    return result;
+  }, [churchId]);
+
   // `prev` is the record as the page knew it, so the history row can name it when
   // `updates` does not (a bulk move) and can link a renamed ID to its old one.
-  const updateItem = useCallback(async (docId, updates, userId, _userName, prev = {}) => {
+  // A changed `quantity` is checked against what is on loan or in repair, in one
+  // transaction with the rest of the edit: all of it saves, or none.
+  const updateItem = useCallback(async (docId, { quantity, ...updates }, userId, _userName, prev = {}) => {
+    const oldQuantity = itemStock(prev).quantity;
+    const requantified = quantity !== undefined && quantity !== oldQuantity;
     try {
-      await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
-        ...updates,
-        updatedAt: new Date().toISOString()
-      });
+      if (requantified) {
+        if (!await runItemTransition(docId, 'set_quantity', { quantity, from: oldQuantity }, updates)) return false;
+      } else {
+        await updateDoc(doc(db, 'churches', churchId, 'items', docId), {
+          ...updates,
+          updatedAt: new Date().toISOString()
+        });
+      }
       const renamed = updates.itemId && prev.itemId && updates.itemId !== prev.itemId;
       const moved = ['location', 'spot'].some(k => updates[k] !== undefined && updates[k] !== (prev[k] || ''));
       await logActivity('edit_item', updates.itemId || prev.itemId || docId, userId, {
         description: updates.description ?? prev.description,
         ...(moved && { location: updates.location ?? prev.location, spot: (updates.spot ?? prev.spot) || undefined }),
         ...(renamed && { previousItemId: prev.itemId }),
-      }, docId);
-      return true;
-    } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
-
-  // Status changes read the current record in the same transaction that writes it
-  // (rules in lib/itemTransitions.js). Returns the record as it was, or null when
-  // refused — setError has then shown why.
-  const runItemTransition = useCallback(async (docId, action, data) => {
-    const ref = doc(db, 'churches', churchId, 'items', docId);
-    const result = await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      const current = snap.exists() ? snap.data() : null;
-      const { updates, error: reason } = transitionItem(current, action, data);
-      if (reason) return { reason };
-      tx.update(ref, { ...updates, updatedAt: new Date().toISOString() });
-      return { current };
-    });
-    if (result.reason) { setError(result.reason); return null; }
-    return result.current;
-  }, [churchId]);
-
-  const checkOutItem = useCallback(async (docId, data, userId, _userName) => {
-    try {
-      const prior = await runItemTransition(docId, 'check_out', data);
-      if (!prior) return false;
-      await logActivity('check_out', prior.itemId || data.itemId, userId, {
-        person: data.person,
-        purpose: data.purpose,
-        ministry: data.ministry,
-        expectedReturn: data.returnDate
+        ...(requantified && { quantity, previousQuantity: oldQuantity }),
       }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runItemTransition]);
 
+  // `data.qty` units (default 1) to `data.person`.
+  const checkOutItem = useCallback(async (docId, data, userId, _userName) => {
+    try {
+      // Starts with the time, so ids sort in the order the loans were made.
+      const loanId = Date.now().toString(36).padStart(9, '0') + Math.random().toString(36).slice(2, 7);
+      const done = await runItemTransition(docId, 'check_out', { ...data, loanId, by: userId });
+      if (!done) return false;
+      await logActivity('check_out', done.prior.itemId || data.itemId, userId, {
+        person: data.person,
+        qty: wholeUnits(data.qty) || 1,
+        purpose: data.purpose,
+        ministry: data.ministry,
+        expectedReturn: data.returnDate,
+        loanId,
+      }, docId);
+      return true;
+    } catch (err) { handleErr(err); return false; }
+  }, [churchId, runItemTransition]);
+
+  // `data` = { loanId, qty, damaged, condition }. Without qty, the whole loan comes back.
   const returnItem = useCallback(async (docId, data, userId, _userName) => {
     try {
-      const prior = await runItemTransition(docId, 'return', data);
-      if (!prior) return false;
-      await logActivity('return', prior.itemId || data.itemId, userId, {
+      const done = await runItemTransition(docId, 'return', data);
+      if (!done) return false;
+      const { loans } = itemStock(done.prior);
+      const loan = loans.find(l => l.id === data.loanId) || loans[0];
+      const qty = wholeUnits(data.qty) || loan.qty;
+      await logActivity('return', done.prior.itemId || data.itemId, userId, {
         condition: data.condition,
-        returnedBy: prior.assignedTo || data.person
+        returnedBy: loan.person,
+        qty,
+        damaged: (data.damaged ?? (data.condition === 'Damaged' ? qty : 0)) || undefined,
+        loanId: loan.id,
+      }, docId);
+      return true;
+    } catch (err) { handleErr(err); return false; }
+  }, [churchId, runItemTransition]);
+
+  // Move one loan's due date. `data` = { loanId, returnDate }; blank = no due date.
+  const changeLoanDue = useCallback(async (docId, data, userId) => {
+    try {
+      const done = await runItemTransition(docId, 'set_due', data);
+      if (!done) return false;
+      const loan = itemStock(done.prior).loans.find(l => l.id === data.loanId);
+      await logActivity('change_due', done.prior.itemId, userId, {
+        person: loan.person,
+        expectedReturn: data.returnDate || 'No due date',
+        previousReturn: loan.returnDate,
+        loanId: loan.id,
       }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
@@ -663,41 +702,47 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
 
   const deleteItem = useCallback(async (docId, itemId, userId, _userName) => {
     try {
-      await deleteDoc(doc(db, 'churches', churchId, 'items', docId));
+      if (!await runItemTransition(docId, 'delete')) return false;
       await logActivity('delete_item', itemId, userId, {}, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
-  }, [churchId]);
+  }, [churchId, runItemTransition]);
 
+  // `data.qty` retires that many of several; without it, the whole record.
   // Returns the record as it was before retiring, for Undo.
   const retireItem = useCallback(async (docId, data, userId, _userName) => {
     try {
-      const prior = await runItemTransition(docId, 'retire', { ...data, userId });
-      if (!prior) return false;
-      await logActivity('dispose', prior.itemId || data.itemId, userId, {
+      const done = await runItemTransition(docId, 'retire', { ...data, userId });
+      if (!done) return false;
+      const part = data.qty !== undefined;
+      await logActivity('dispose', done.prior.itemId || data.itemId, userId, {
         reason: data.reason,
-        notes: data.notes
+        notes: data.notes,
+        qty: part ? wholeUnits(data.qty) : itemStock(done.prior).quantity,
+        ...(part && { quantityLeft: done.updates.quantity, date: data.date, recoveryValue: data.recoveryValue }),
       }, docId);
-      return prior;
+      return done.prior;
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runItemTransition]);
 
-  const unretireItem = useCallback(async (docId, prior, userId) => {
+  // `data` = { prior } to bring a whole record back, { qty } to put back part of one.
+  const unretireItem = useCallback(async (docId, data, userId) => {
     try {
-      const retired = await runItemTransition(docId, 'unretire', { prior });
-      if (!retired) return false;
-      await logActivity('restore_item', retired.itemId, userId, {}, docId);
+      const done = await runItemTransition(docId, 'unretire', data);
+      if (!done) return false;
+      await logActivity('restore_item', done.prior.itemId, userId, { qty: data.qty ?? itemStock(done.prior).quantity }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runItemTransition]);
 
   const markRepair = useCallback(async (docId, data, userId, _userName) => {
     try {
-      const prior = await runItemTransition(docId, 'repair', data);
-      if (!prior) return false;
-      await logActivity('mark_repair', prior.itemId || data.itemId, userId, {
+      const done = await runItemTransition(docId, 'repair', data);
+      if (!done) return false;
+      await logActivity('mark_repair', done.prior.itemId || data.itemId, userId, {
         issue: data.issue,
-        handler: data.handler
+        handler: data.handler,
+        qty: wholeUnits(data.qty) || 1,
       }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
@@ -705,9 +750,11 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
 
   const markRepaired = useCallback(async (docId, data, userId, _userName) => {
     try {
-      const prior = await runItemTransition(docId, 'repaired', data);
-      if (!prior) return false;
-      await logActivity('mark_repaired', prior.itemId || data.itemId, userId, {}, docId);
+      const done = await runItemTransition(docId, 'repaired', data);
+      if (!done) return false;
+      await logActivity('mark_repaired', done.prior.itemId || data.itemId, userId, {
+        qty: wholeUnits(data.qty) || itemStock(done.prior).repairQty,
+      }, docId);
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runItemTransition]);
@@ -821,13 +868,14 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     });
   }, [churchId]);
 
+  // Without `supply.quantity`, the item's current quantity becomes the count.
   const moveItemToSupply = useCallback(async (docId, supply, userId) => {
     if (createBlocked('supply')) return false;
     try {
       const { src, newId, reason } = await moveRecord({
         from: 'items', to: 'supplies', docId,
         check: (item) => transitionItem(item, 'move').error,
-        build: () => ({ ...supply, createdBy: userId, createdAt: new Date().toISOString() }),
+        build: (item) => ({ ...supply, quantity: supply.quantity === undefined ? itemStock(item).quantity : supply.quantity, createdBy: userId, createdAt: new Date().toISOString() }),
       });
       if (reason) { setError(reason); return false; }
       await logActivity('add_supply', supply.supplyId, userId, { description: src.description }, newId);
@@ -836,14 +884,15 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     } catch (err) { handleErr(err); return false; }
   }, [churchId, moveRecord]);
 
-  // `item` = { itemId, notes }; blank notes keep the supply's own.
+  // `item` = { itemId, notes, quantity }; blank notes keep the supply's own, and without
+  // `quantity` its current count carries over (1 when that is not a whole number above 0).
   const moveSupplyToItem = useCallback(async (docId, item, userId) => {
     if (createBlocked('item')) return false;
     try {
       const now = new Date().toISOString();
       const { src, newId, reason } = await moveRecord({
         from: 'supplies', to: 'items', docId,
-        build: (supply) => ({ itemId: item.itemId, notes: item.notes || supply.notes || '', status: 'Available', condition: 'Good', createdBy: userId, createdAt: now, updatedAt: now }),
+        build: (supply) => ({ itemId: item.itemId, notes: item.notes || supply.notes || '', quantity: item.quantity ?? wholeUnits(supply.quantity) ?? 1, status: 'Available', condition: 'Good', createdBy: userId, createdAt: now, updatedAt: now }),
       });
       if (reason) { setError(reason); return false; }
       await logActivity('add_item', item.itemId, userId, { description: src.description }, newId);
@@ -1259,7 +1308,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
 
   // ── Audits ──
   const addAudit = useCallback(async (audit, userId, userName) => {
-    if (createBlocked('audit')) return;
+    if (createBlocked('audit')) return false;
     try {
       await addDoc(collection(db, 'churches', churchId, 'audits'), {
         ...audit,
@@ -1267,7 +1316,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         conductedByName: userName,
         createdAt: new Date().toISOString(),
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const updateAudit = useCallback(async (docId, updates) => {
@@ -1935,7 +1985,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     loading, error, workItemsError,
     loadOlderActivityLog, loadActivityLogSince, loadRecordHistory,
     updateSettings, updateConfig, updateChurchCode, addListEntry, removeListEntry, renameListEntry,
-    addItem, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem,
+    addItem, updateItem, checkOutItem, returnItem, changeLoanDue, retireItem, unretireItem, markRepair, markRepaired, deleteItem,
     addSupply, updateSupply, useSupply, restockSupply, setSupplyCount, deleteSupply,
     moveItemToSupply, moveSupplyToItem,
     logActivity,

@@ -20,7 +20,9 @@ import { canManageItem } from '../utils/roleHelpers.js';
 import { ITEM_STATUS } from '../utils/constants.js';
 import { parseCount } from '../lib/supplyStock.js';
 import { matchesSearch, liveFilter, locationForSpace, generateId, canonicalSpot, placeText, changedPlace } from '../lib/inventoryView.js';
+import { itemStock, stockBadge, stockBreakdown, hasStatus, overdueLoans, wholeUnits } from '../lib/itemStock.js';
 import { SpotField } from '../components/SpotField.jsx';
+import { LoanList, ReturnDialog, DueDateDialog, RepairedDialog, QtyField } from '../components/ItemLoans.jsx';
 import { useRecordHistory } from '../hooks/useRecordHistory.js';
 import { formatPhone } from '../utils/phone.js';
 // qrcode imported dynamically in the QR-generation effect below — keeps it out of the main bundle.
@@ -33,7 +35,7 @@ function DetailField({ label, wide, children }) {
 }
 
 export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemConsumed }) {
-  const { items, itemsLoaded, supplies, settings, config, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, retireItem, unretireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, addListEntry } = store;
+  const { items, itemsLoaded, supplies, settings, config, rooms, addItem, moveItemToSupply, updateItem, checkOutItem, returnItem, changeLoanDue, retireItem, unretireItem, markRepair, markRepaired, deleteItem, publicRequests, dismissPublicRequest, addListEntry } = store;
   const records = useMemo(() => [...items, ...supplies], [items, supplies]); // IDs and spots are shared by both lists
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
   const _isMobile = useContext(MobileCtx);
@@ -66,26 +68,34 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   const isAdmin = userProfile?.role === "admin";
   const isManager = userProfile?.role === "manager";
 
-  // Modals — single state: { type: 'add'|'edit'|'checkout'|'return'|'repair'|'retire'|'detail', item: obj|null }
+  // Modals — single state: { type: 'add'|'edit'|'checkout'|'return'|'due'|'repair'|'repaired'|'retire'|'detail', item: obj|null, loanId? }
   const [activeModal, setActiveModal] = useState(null);
   const [detailQrUrl, setDetailQrUrl] = useState('');
   const showAdd      = activeModal?.type === 'add';
   const showEdit     = activeModal?.type === 'edit'     ? activeModal.item : null;
-  const showCheckOut = activeModal?.type === 'checkout' ? activeModal.item : null;
-  const showReturn   = activeModal?.type === 'return'   ? activeModal.item : null;
-  const showRepair   = activeModal?.type === 'repair'   ? activeModal.item : null;
-  const showRetire   = activeModal?.type === 'retire'   ? activeModal.item : null;
+  // Stock dialogs follow the live record, so they show the units free now, not when opened.
+  const liveModal    = (type) => (activeModal?.type === type ? items.find(i => i._docId === activeModal.item._docId) || activeModal.item : null);
+  const showCheckOut = liveModal('checkout');
+  const showReturn   = liveModal('return');
+  const showDue      = liveModal('due');
+  const showRepair   = liveModal('repair');
+  const showRepaired = liveModal('repaired');
+  const showRetire   = liveModal('retire');
+  const retireStock  = showRetire && itemStock(showRetire);
   // The detail window follows the live record; the opened copy is only for one that was deleted.
   const openedDetail = activeModal?.type === 'detail'   ? activeModal.item : null;
   const liveDetail   = openedDetail && items.find(i => i._docId === openedDetail._docId);
   const showDetail   = liveDetail || openedDetail;
+  const detailStock  = showDetail ? itemStock(showDetail) : null;
+  const detailLoan   = detailStock?.loans[0];
 
   // Bulk selection (needed in useEffect dep arrays — must be before any useEffect)
   const [bulkMode, setBulkMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [bulkModal, setBulkModal] = useState(null); // 'coWarn'|'co'|'retWarn'|'ret'|'loc'
-  const [bulkData, setBulkData] = useState({ coItems: [], retItems: [], skipped: 0, retCondition: 'Good', newLoc: '', newSpot: '' });
+  const [bulkData, setBulkData] = useState({ coItems: [], coQty: {}, retItems: [], skipped: 0, shared: 0, retCondition: 'Good', newLoc: '', newSpot: '' });
   const bulkCoItems      = bulkData.coItems;
+  const bulkCoQty        = bulkData.coQty; // units per item, asked for when there are several
   const bulkRetItems     = bulkData.retItems;
   const bulkSkipped      = bulkData.skipped;
   const bulkRetCondition = bulkData.retCondition;
@@ -139,19 +149,19 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   }, [bulkMode, isAdmin, isManager]);
 
   // Forms
-  const emptyItem = { itemId:"", description:"", location:"", spot:"", roomDocId:"", roomName:"", ministry:"", status:ITEM_STATUS.AVAILABLE, condition:"Good", notes:"", tags:[], purchaseDate:"", purchasePrice:"", warrantyExpiry:"", estimatedValue:"" };
+  const emptyItem = { itemId:"", description:"", location:"", spot:"", roomDocId:"", roomName:"", ministry:"", quantity:"1", condition:"Good", notes:"", tags:[], purchaseDate:"", purchasePrice:"", warrantyExpiry:"", estimatedValue:"" };
   const [itemForm, setItemForm] = useState(emptyItem);
   const [idTouched, setIdTouched] = useState(false);
-  const [coForm, setCoForm] = useState({ person:"", purpose:"", ministry:"", date:"", returnDate:"" });
-  const [retForm, setRetForm] = useState({ condition:"Good", notes:"" });
-  const [repairForm, setRepairForm] = useState({ issue:"", handler:"", expectedDate:"" });
-  const [retireForm, setRetireForm] = useState({ reason:"Broken", date:"", notes:"", recoveryValue:"" });
+  const [coForm, setCoForm] = useState({ person:"", qty:"1", purpose:"", ministry:"", date:"", returnDate:"" });
+  const [repairForm, setRepairForm] = useState({ qty:"1", issue:"", handler:"", expectedDate:"" });
+  const [retireForm, setRetireForm] = useState({ qty:"", reason:"Broken", date:"", notes:"", recoveryValue:"" });
+  const cannotRetire = !!retireStock && (retireStock.quantity > 1 ? !wholeUnits(retireForm.qty) : retireStock.loaned > 0);
   const [saving, setSaving] = useState(false);
   const { msg, flash, flashError, clearFlash } = useFlash();
   const [undo, setUndo] = useState(null);
   const { confirm, ConfirmHost } = useConfirm();
   const [showMoveToSupply, setShowMoveToSupply] = useState(null);
-  const [moveSupplyForm, setMoveSupplyForm] = useState({ supplyId:"", quantity:"0", minQuantity:"5", unit:"each" });
+  const [moveSupplyForm, setMoveSupplyForm] = useState({ supplyId:"", quantity:"1", minQuantity:"5", unit:"each" });
   const [photoFile, setPhotoFile] = useState(null);
   const [photoPreview, setPhotoPreview] = useState(null);
   const [showFinancial, setShowFinancial] = useState(false);
@@ -165,7 +175,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   const shownItems = showDisposed ? disposedItems : activeItems;
   const displayItems = useMemo(() => shownItems.filter(item => {
     if (!matchesSearch(item, search)) return false;
-    if (!showDisposed && statusFilter !== "all" && item.status !== statusFilter) return false;
+    if (!showDisposed && statusFilter !== "all" && !hasStatus(item, statusFilter)) return false;
     if (locationFilter !== "all" && item.location !== locationFilter) return false;
     if (spaceFilter !== "all" && item.roomDocId !== spaceFilter) return false;
     if (ministryFilter !== "all" && item.ministry !== ministryFilter) return false;
@@ -237,13 +247,20 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   // ── Bulk Checkout ──
   function startBulkCheckout() {
     const sel = selectedItems;
-    const coable = sel.filter(i => i.status === 'Available');
-    setBulkData({ coItems: coable, retItems: [], skipped: sel.length - coable.length, retCondition: 'Good', newLoc: '', newSpot: '' });
+    const coable = sel.filter(i => itemStock(i).free > 0);
+    setBulkData({ coItems: coable, coQty: {}, retItems: [], skipped: sel.length - coable.length, retCondition: 'Good', newLoc: '', newSpot: '' });
     setCoForm({ person:"", purpose:"", ministry:"", date:today, returnDate:"" });
     if (sel.length - coable.length > 0) setBulkModal('coWarn');
     else setBulkModal('co');
   }
+  // One of a single item; of several, the number typed (null until it is usable).
+  function bulkUnits(item) {
+    const { quantity, free } = itemStock(items.find(i => i._docId === item._docId) || item);
+    const qty = quantity === 1 ? 1 : wholeUnits(bulkCoQty[item._docId]);
+    return qty && (quantity === 1 || qty <= free) ? qty : null;
+  }
   async function handleBulkCheckout() {
+    if (!bulkCoItems.every(bulkUnits)) { flashError('Enter how many of each to check out.'); return; }
     if (!coForm.person.trim()) { flashError('Please enter who is checking out the items.'); return; }
     if (coForm.returnDate && coForm.date && coForm.returnDate < coForm.date) { flashError('Return date cannot be before checkout date.'); return; }
     if (!await confirm({
@@ -253,7 +270,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     })) return;
     setSaving(true);
     const results = await Promise.all(bulkCoItems.map(item =>
-      checkOutItem(item._docId, { itemId:item.itemId, person:coForm.person.trim(), purpose:coForm.purpose.trim(), ministry:coForm.ministry, date:coForm.date, returnDate:coForm.returnDate }, userId, userName)
+      checkOutItem(item._docId, { itemId:item.itemId, qty:bulkUnits(item), person:coForm.person.trim(), purpose:coForm.purpose.trim(), ministry:coForm.ministry, date:coForm.date, returnDate:coForm.returnDate }, userId, userName)
     ));
     finishBulk(bulkCoItems, results, `${bulkCoItems.length} item${bulkCoItems.length !== 1 ? 's' : ''} checked out.`);
   }
@@ -261,9 +278,11 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   // ── Bulk Return ──
   function startBulkReturn() {
     const sel = selectedItems;
-    const retable = sel.filter(i => i.status === 'Checked Out' || i.status === 'In Use');
-    setBulkData(d => ({ ...d, retItems: retable, skipped: sel.length - retable.length, retCondition: 'Good' }));
-    if (sel.length - retable.length > 0) setBulkModal('retWarn');
+    // An item several people have needs someone to say whose is back, so it is skipped here.
+    const retable = sel.filter(i => itemStock(i).loans.length === 1);
+    const shared = sel.filter(i => itemStock(i).loans.length > 1).length;
+    setBulkData(d => ({ ...d, retItems: retable, skipped: sel.length - retable.length - shared, shared, retCondition: 'Good' }));
+    if (sel.length > retable.length) setBulkModal('retWarn');
     else setBulkModal('ret');
   }
   async function handleBulkReturn() {
@@ -274,7 +293,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     })) return;
     setSaving(true);
     const results = await Promise.all(bulkRetItems.map(item =>
-      returnItem(item._docId, { itemId:item.itemId, condition:bulkRetCondition, person:item.assignedTo||'' }, userId, userName)
+      returnItem(item._docId, { itemId:item.itemId, loanId:itemStock(item).loans[0].id, condition:bulkRetCondition }, userId, userName)
     ));
     finishBulk(bulkRetItems, results, `${bulkRetItems.length} item${bulkRetItems.length !== 1 ? 's' : ''} returned${bulkRetCondition === 'Damaged' ? ' and moved to Under Repair' : ''}.`);
   }
@@ -308,6 +327,8 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     if (itemForm.itemId.trim().length < 3) { flashError("Item ID must be at least 3 characters."); return; }
     const duplicate = items.find(i => i.itemId === itemForm.itemId.trim());
     if (duplicate) { flashError(`Item ID "${itemForm.itemId.trim()}" already exists. Use a unique ID.`); return; }
+    const quantity = wholeUnits(itemForm.quantity);
+    if (!quantity) { flashError("Quantity must be a whole number of 1 or more."); return; }
     setSaving(true);
     let photoUrl = "";
     if (photoFile) {
@@ -332,6 +353,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       roomDocId: itemForm.roomDocId || "",
       roomName: itemForm.roomName || "",
       ministry: itemForm.ministry,
+      quantity,
       status: ITEM_STATUS.AVAILABLE,
       condition: itemForm.condition || "Good",
       notes: itemForm.notes,
@@ -361,6 +383,8 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     if (itemForm.itemId.trim().length < 3) { flashError("Item ID must be at least 3 characters."); return; }
     const duplicate = items.find(i => i.itemId === itemForm.itemId.trim() && i._docId !== showEdit._docId);
     if (duplicate) { flashError(`Item ID "${itemForm.itemId.trim()}" is already used by another item.`); return; }
+    const quantity = wholeUnits(itemForm.quantity);
+    if (!quantity) { flashError("Quantity must be a whole number of 1 or more."); return; }
     setSaving(true);
     let photoUrl = photoPreview ? (showEdit.photoUrl || "") : ""; // the × on the preview removes it
     if (photoFile) {
@@ -383,6 +407,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       roomDocId: itemForm.roomDocId || "",
       roomName: itemForm.roomName || "",
       ministry: itemForm.ministry,
+      quantity, // the store checks a changed one against loans and repairs
       condition: itemForm.condition,
       notes: itemForm.notes,
       tags: itemForm.tags || [],
@@ -405,9 +430,12 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     if (!showCheckOut || !coForm.person.trim()) return;
     const checkoutDate = coForm.date || today;
     if (coForm.returnDate && coForm.returnDate < checkoutDate) { flashError("Return date cannot be before the check-out date."); return; }
+    const qty = wholeUnits(coForm.qty);
+    if (!qty) { flashError("Enter how many to check out."); return; }
     setSaving(true);
     const ok = await checkOutItem(showCheckOut._docId, {
       itemId: showCheckOut.itemId,
+      qty,
       person: coForm.person.trim(),
       purpose: coForm.purpose,
       ministry: coForm.ministry,
@@ -416,50 +444,54 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     }, userId, userName);
     if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
-    setCoForm({ person:"", purpose:"", ministry:"", date:"", returnDate:"" });
     setSaving(false);
-    flash("Item checked out!");
+    flash(qty > 1 ? `${qty} checked out!` : "Item checked out!");
   }
 
   // ── Return ──
-  async function handleReturn() {
-    if (!showReturn) return;
-    setSaving(true);
-    const ok = await returnItem(showReturn._docId, {
-      itemId: showReturn.itemId,
-      condition: retForm.condition,
-      person: showReturn.assignedTo
-    }, userId, userName);
-    if (!ok) { setSaving(false); return; } // the store already said why; keep the form
+  async function handleReturn(data, { qty, toRepair, single }) {
+    if (!await returnItem(showReturn._docId, { itemId: showReturn.itemId, ...data }, userId, userName)) return false;
     setActiveModal(null);
-    setRetForm({ condition:"Good", notes:"" });
-    setSaving(false);
-    flash(retForm.condition === 'Damaged' ? "Item returned and moved to Under Repair." : "Item returned!");
+    flash(single ? (toRepair ? "Item returned and moved to Under Repair." : "Item returned!") : `${qty} returned${toRepair ? `, ${toRepair} of them to repair` : ""}.`);
+    return true;
+  }
+
+  // ── Change a loan's due date ──
+  async function handleDue(data) {
+    if (!await changeLoanDue(showDue._docId, data, userId)) return false;
+    setActiveModal(null);
+    flash("Due date saved.");
+    return true;
   }
 
   // ── Mark Repair ──
   async function handleRepair() {
     if (!showRepair || !repairForm.issue.trim()) return;
+    const qty = wholeUnits(repairForm.qty);
+    if (!qty) { flashError("Enter how many to send to repair."); return; }
     setSaving(true);
     const ok = await markRepair(showRepair._docId, {
       itemId: showRepair.itemId,
+      qty,
       issue: repairForm.issue.trim(),
       handler: repairForm.handler,
       expectedDate: repairForm.expectedDate
     }, userId, userName);
     if (!ok) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
-    setRepairForm({ issue:"", handler:"", expectedDate:"" });
     setSaving(false);
-    flash("Item sent to repair!");
+    flash(qty > 1 ? `${qty} sent to repair!` : "Item sent to repair!");
   }
 
   // ── Mark Repaired ──
-  async function handleRepaired(item) {
+  async function handleRepaired(item, qty) {
     setSaving(true);
-    const ok = await markRepaired(item._docId, { itemId: item.itemId }, userId, userName);
+    const ok = await markRepaired(item._docId, { itemId: item.itemId, qty }, userId, userName);
     setSaving(false);
-    if (ok) flash("Item marked as repaired!");
+    if (!ok) return false;
+    setActiveModal(m => (m?.type === 'repaired' ? null : m));
+    flash(qty > 1 ? `${qty} marked as repaired!` : "Item marked as repaired!");
+    return true;
   }
 
   // ── Retire ──
@@ -467,9 +499,14 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     if (!showRetire) return;
     if (retireForm.recoveryValue !== "" && Number(retireForm.recoveryValue) < 0) { flashError("Recovery value cannot be negative."); return; }
     const target = showRetire;
+    const { quantity } = itemStock(target);
+    const qty = quantity === 1 ? 1 : wholeUnits(retireForm.qty);
+    if (!qty || qty > quantity) { flashError(`Enter how many to retire, from 1 to ${quantity}.`); return; }
+    const part = qty < quantity;
     setSaving(true);
     const prior = await retireItem(target._docId, {
       itemId: target.itemId,
+      ...(part ? { qty } : { expected: quantity }),
       reason: retireForm.reason,
       date: retireForm.date || today,
       notes: retireForm.notes,
@@ -477,11 +514,10 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     }, userId, userName);
     if (!prior) { setSaving(false); return; } // the store already said why; keep the form
     setActiveModal(null);
-    setRetireForm({ reason:"Broken", date:"", notes:"", recoveryValue:"" });
     setSaving(false);
     setUndo({
-      message: `${target.itemId} retired.`,
-      onUndo: () => unretireItem(target._docId, prior, userId),
+      message: part ? `${qty} of ${target.itemId} retired. ${itemStock(prior).quantity - qty} left.` : `${target.itemId} retired.`,
+      onUndo: () => unretireItem(target._docId, part ? { qty } : { prior }, userId),
     });
   }
 
@@ -519,7 +555,8 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
     setSaving(true);
     const ok = await moveItemToSupply(showMoveToSupply._docId, {
       supplyId: id,
-      quantity,
+      // An untouched count is read from the current record when it moves.
+      quantity: quantity === itemStock(showMoveToSupply).quantity ? undefined : quantity,
       minQuantity,
       unit: moveSupplyForm.unit || "each",
     }, userId);
@@ -542,7 +579,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       condition: item.condition || "Good",
       notes: item.notes || "",
       tags: item.tags || [],
-      status: item.status,
+      quantity: String(itemStock(item).quantity),
       purchaseDate: item.purchaseDate || "",
       purchasePrice: item.purchasePrice ?? "",
       warrantyExpiry: item.warrantyExpiry || "",
@@ -569,7 +606,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       condition: item.condition === "Damaged" ? "Good" : item.condition || "Good", // the copy is a different, available item
       notes: item.notes || "",
       tags: item.tags || [],
-      status: ITEM_STATUS.AVAILABLE,
+      quantity: String(itemStock(item).quantity),
       purchaseDate: "",
       purchasePrice: "",
       warrantyExpiry: "",
@@ -601,15 +638,17 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   // Status-based action buttons
   function itemActions(item) {
     const acts = [];
-    if (item.status === ITEM_STATUS.AVAILABLE) {
-      acts.push(<button key="co" onClick={(e)=>{e.stopPropagation();setCoForm({ person:userName, purpose:"", ministry:item.ministry||"", date:today, returnDate:"" });setActiveModal({ type:'checkout', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Check Out</button>);
-      acts.push(<button key="rep" onClick={(e)=>{e.stopPropagation();setRepairForm({ issue:"", handler:"", expectedDate:"" });setActiveModal({ type:'repair', item });}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>Send to Repair</button>);
+    const { quantity, free, loans, repairQty } = itemStock(item);
+    if (free > 0) {
+      acts.push(<button key="co" onClick={(e)=>{e.stopPropagation();setCoForm({ person:userName, qty:"1", purpose:"", ministry:item.ministry||"", date:today, returnDate:"" });setActiveModal({ type:'checkout', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Check Out</button>);
+      // The repair note is shared by every unit in repair, so it opens filled in.
+      acts.push(<button key="rep" onClick={(e)=>{e.stopPropagation();setRepairForm({ qty:"1", issue:(repairQty && item.repairIssue)||"", handler:(repairQty && item.repairHandler)||"", expectedDate:(repairQty && item.repairExpectedDate)||"" });setActiveModal({ type:'repair', item });}} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>Send to Repair</button>);
     }
-    if (item.status === ITEM_STATUS.CHECKED_OUT || item.status === ITEM_STATUS.IN_USE) {
-      acts.push(<button key="ret" onClick={(e)=>{e.stopPropagation();setRetForm({ condition:"Good", notes:"" });setActiveModal({ type:'return', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12, background:B.gold }}>Return</button>);
+    if (loans.length > 0) {
+      acts.push(<button key="ret" onClick={(e)=>{e.stopPropagation();setActiveModal({ type:'return', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12, background:B.gold }}>Return</button>);
     }
-    if (item.status === ITEM_STATUS.UNDER_REPAIR) {
-      acts.push(<button key="fixed" onClick={(e)=>{e.stopPropagation();handleRepaired(item);}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Mark Repaired</button>);
+    if (repairQty > 0) {
+      acts.push(<button key="fixed" disabled={saving} onClick={(e)=>{e.stopPropagation();if (quantity === 1 || repairQty === 1) handleRepaired(item, 1); else setActiveModal({ type:'repaired', item });}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Mark Repaired</button>);
     }
     if (item.status === ITEM_STATUS.DISPOSED && canManageItem(userProfile)) {
       acts.push(<button key="restore" disabled={saving} onClick={(e)=>{e.stopPropagation();handleRestore(item);}} style={{ ...btnP, padding:"6px 14px", fontSize:12 }}>Restore</button>);
@@ -627,7 +666,9 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   function renderItemRow(item) {
     const isMob = _isMobile;
     const selected = selectedIds.has(item._docId);
-    const overdue = item.status === ITEM_STATUS.CHECKED_OUT && item.expectedReturn && item.expectedReturn < today;
+    const overdue = (item.loans || item.status !== ITEM_STATUS.IN_USE) && overdueLoans(item, today).length > 0;
+    const { loans, repairQty, quantity } = itemStock(item);
+    const borrowers = loans.map(l => (quantity > 1 ? `${l.person} (${l.qty})` : l.person)).filter(Boolean);
     const edge = selected ? "1.5px solid "+B.teal : overdue ? "1px solid #FECACA" : "1px solid "+B.sand;
     return (
       <div
@@ -655,14 +696,15 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             <div style={{ fontSize:12, color:B.textLight, display:"flex", gap:8, flexWrap:"wrap", marginTop:2 }}>
               <span style={{ fontFamily:"monospace", letterSpacing:1 }}>{item.itemId}</span>
               {placeText(item) && <span><EmojiIcon emoji="📍" decorative /> {placeText(item)}</span>}
-              {item.assignedTo && <span><EmojiIcon emoji="👤" decorative /> {item.assignedTo}</span>}
+              {borrowers.length > 0 && <span><EmojiIcon emoji="👤" decorative /> {borrowers.slice(0, 3).join(", ")}{borrowers.length > 3 && ` +${borrowers.length - 3} more`}</span>}
+              {quantity > 1 && repairQty > 0 && <span><EmojiIcon emoji="🔧" decorative /> {repairQty} in repair</span>}
               {overdue && <span style={{ color:B.red, fontWeight:700 }}>OVERDUE</span>}
               {item.status === ITEM_STATUS.DISPOSED && <span>Retired{item.disposedDate ? ` ${item.disposedDate}` : ""}{item.disposedReason ? ` · ${RETIRE_REASONS[item.disposedReason] || item.disposedReason}` : ""}</span>}
             </div>
           </div>
         </div>
         <div style={{ display:"flex", alignItems:"center", gap:8, flexWrap:"wrap", flexShrink:0 }}>
-          <Badge status={item.status} />
+          <Badge {...stockBadge(item)} />
           {/* On mobile, all actions are in the detail modal — tap the row to open */}
           {!isMob && itemActions(item)}
         </div>
@@ -673,10 +715,10 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
   // Status counts for filter bar
   const counts = {
     all: activeItems.length,
-    [ITEM_STATUS.AVAILABLE]:    activeItems.filter(i=>i.status===ITEM_STATUS.AVAILABLE).length,
-    [ITEM_STATUS.CHECKED_OUT]:  activeItems.filter(i=>i.status===ITEM_STATUS.CHECKED_OUT).length,
-    [ITEM_STATUS.IN_USE]:       activeItems.filter(i=>i.status===ITEM_STATUS.IN_USE).length,
-    [ITEM_STATUS.UNDER_REPAIR]: activeItems.filter(i=>i.status===ITEM_STATUS.UNDER_REPAIR).length,
+    [ITEM_STATUS.AVAILABLE]:    activeItems.filter(i=>hasStatus(i, ITEM_STATUS.AVAILABLE)).length,
+    [ITEM_STATUS.CHECKED_OUT]:  activeItems.filter(i=>hasStatus(i, ITEM_STATUS.CHECKED_OUT)).length,
+    [ITEM_STATUS.IN_USE]:       activeItems.filter(i=>hasStatus(i, ITEM_STATUS.IN_USE)).length,
+    [ITEM_STATUS.UNDER_REPAIR]: activeItems.filter(i=>hasStatus(i, ITEM_STATUS.UNDER_REPAIR)).length,
   };
 
   const filterStyle = { ...inp, width:"auto", minWidth:0, flex:_isMobile ? "1 1 40%" : "0 1 180px" }; // two per row on a phone
@@ -843,16 +885,19 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           {!liveDetail && <p role="alert" style={{ background:B.redPale, borderRadius:10, padding:"10px 14px", margin:"0 0 14px", fontSize:13, color:B.red, fontWeight:600 }}>This item is no longer in your inventory. It was deleted or moved to Supplies.</p>}
           <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 }}>
             <DetailField label="Item ID"><span style={{ fontFamily:"monospace" }}>{showDetail.itemId}</span></DetailField>
-            <DetailField label="Status"><Badge status={showDetail.status}/></DetailField>
+            <DetailField label="Status"><Badge {...stockBadge(showDetail)}/></DetailField>
+            {detailStock.quantity > 1 && <DetailField label="Quantity"><strong>{detailStock.quantity}</strong>{showDetail.status !== ITEM_STATUS.DISPOSED && ` · ${stockBreakdown(showDetail)}`}</DetailField>}
             <DetailField label="Location">{showDetail.location || "—"}</DetailField>
             {showDetail.spot && <DetailField label="Spot">{showDetail.spot}</DetailField>}
             {showDetail.roomName && <DetailField label="Space">🏛️ {showDetail.roomName}</DetailField>}
             <DetailField label="Ministry">{showDetail.ministry || "—"}</DetailField>
             <DetailField label="Condition">{showDetail.condition || "—"}</DetailField>
-            {showDetail.status !== ITEM_STATUS.DISPOSED && <DetailField label="Assigned To">{showDetail.assignedTo || "—"}</DetailField>}
-            {showDetail.checkOutDate && <DetailField label="Checked Out">{showDetail.checkOutDate}</DetailField>}
-            {showDetail.expectedReturn && <DetailField label="Expected Return">{showDetail.expectedReturn}</DetailField>}
-            {showDetail.checkOutPurpose && <DetailField label="Purpose" wide>{showDetail.checkOutPurpose}</DetailField>}
+            {detailStock.quantity === 1 && showDetail.status !== ITEM_STATUS.DISPOSED && <DetailField label="Assigned To">{detailLoan?.person || "—"}</DetailField>}
+            {detailStock.quantity === 1 && detailLoan && <>
+              {detailLoan.date && <DetailField label="Checked Out">{detailLoan.date}</DetailField>}
+              <DetailField label="Expected Return">{detailLoan.returnDate || "No due date"} {liveDetail && <button type="button" onClick={()=>setActiveModal({ type:'due', item:showDetail, loanId:detailLoan.id })} style={{ background:"none", border:"none", padding:"2px 4px", color:B.teal, fontSize:13, fontWeight:600, fontFamily:f1, cursor:"pointer", textDecoration:"underline" }}>Change</button>}</DetailField>
+              {detailLoan.purpose && <DetailField label="Purpose" wide>{detailLoan.purpose}</DetailField>}
+            </>}
             {showDetail.repairIssue && <DetailField label="Repair Issue" wide>{showDetail.repairIssue}</DetailField>}
             {showDetail.repairHandler && <DetailField label="Repair Vendor">{showDetail.repairHandler}</DetailField>}
             {showDetail.repairExpectedDate && <DetailField label="Repair Expected">{showDetail.repairExpectedDate}</DetailField>}
@@ -863,6 +908,12 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
               {showDetail.disposedNotes && <DetailField label="Retirement Notes" wide>{showDetail.disposedNotes}</DetailField>}
             </>}
           </div>
+          {detailStock.quantity > 1 && detailStock.loans.length > 0 && (
+            <div style={{ marginTop:14 }}>
+              <div style={{ ...fieldLabel, marginBottom:6 }}>Who has them</div>
+              <LoanList item={showDetail} today={today} onReturn={loan=>setActiveModal({ type:'return', item:showDetail, loanId:loan.id })} onChangeDue={loan=>setActiveModal({ type:'due', item:showDetail, loanId:loan.id })} />
+            </div>
+          )}
           {showDetail.tags?.length > 0 && (
             <div style={{ marginTop:14 }}>
               <span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1 }}>Tags</span>
@@ -876,7 +927,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           {/* Financial fields */}
           {(showDetail.purchaseDate || showDetail.purchasePrice != null || showDetail.warrantyExpiry || showDetail.estimatedValue != null) && (
             <div style={{ marginTop:14, paddingTop:14, borderTop:"1px solid "+B.sand }}>
-              <span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1, display:"block", marginBottom:8 }}>Financial &amp; Warranty</span>
+              <span style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", fontFamily:f1, display:"block", marginBottom:8 }}>Financial &amp; Warranty{detailStock.quantity > 1 && ` (all ${detailStock.quantity} together)`}</span>
               <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, fontSize:13 }}>
                 {showDetail.purchaseDate && <div><span style={{ color:B.textLight }}>Purchased:</span> {showDetail.purchaseDate}</div>}
                 {showDetail.purchasePrice != null && <div><span style={{ color:B.textLight }}>Orig. Cost:</span> ${Number(showDetail.purchasePrice).toLocaleString()}</div>}
@@ -917,8 +968,8 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           {/* Item History */}
           {(() => {
             if (!history.rows.length && !history.failed && !history.loading) return null;
-            const icons = { check_out:"📤", return:"↩️", add_item:"➕", dispose:"🗑️", mark_repair:"🔧", mark_repaired:"✅", edit_item:"✏️", restore_item:"↩️" };
-            const labels = { check_out:"Checked Out", return:"Returned", add_item:"Added", dispose:"Retired", mark_repair:"Sent to Repair", mark_repaired:"Repair Complete", edit_item:"Edited", restore_item:"Restored" };
+            const icons = { check_out:"📤", return:"↩️", change_due:"📅", add_item:"➕", dispose:"🗑️", mark_repair:"🔧", mark_repaired:"✅", edit_item:"✏️", restore_item:"↩️" };
+            const labels = { check_out:"Checked Out", return:"Returned", change_due:"Due Date Changed", add_item:"Added", dispose:"Retired", mark_repair:"Sent to Repair", mark_repaired:"Repair Complete", edit_item:"Edited", restore_item:"Restored" };
             return (
               <div style={{ marginTop:18, paddingTop:16, borderTop:"1px solid "+B.sand }}>
                 <div style={{ fontSize:11, color:B.textLight, fontWeight:600, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:8 }}>History ({history.rows.length})</div>
@@ -930,7 +981,12 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
                       <EmojiIcon emoji={icons[l.action]||"📋"} decorative style={{ fontSize:14, flexShrink:0 }} />
                       <div style={{ flex:1, minWidth:0 }}>
                         <span style={{ fontSize:12, fontWeight:600, color:B.textDark }}>{labels[l.action]||l.action.replace(/_/g," ")}</span>
-                        {l.details?.person && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.person}</span>}
+                        {l.details?.qty > 1 && <span style={{ fontSize:12, color:B.textMid }}> × {l.details.qty}</span>}
+                        {(l.details?.person || l.details?.returnedBy) && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.person || l.details.returnedBy}</span>}
+                        {l.details?.damaged > 0 && l.details.qty > 1 && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.damaged} damaged</span>}
+                        {l.action === 'change_due' && <span style={{ fontSize:12, color:B.textMid }}> · now {l.details?.expectedReturn}</span>}
+                        {l.details?.quantityLeft != null && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.quantityLeft} left</span>}
+                        {l.details?.previousQuantity != null && <span style={{ fontSize:12, color:B.textMid }}> · quantity {l.details.previousQuantity} → {l.details.quantity}</span>}
                         {l.details?.purpose && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.purpose}</span>}
                         {l.details?.condition && <span style={{ fontSize:12, color:B.textMid }}> · {l.details.condition}</span>}
                         {l.action === 'edit_item' && placeText(l.details || {}) && <span style={{ fontSize:12, color:B.textMid }}> · moved to {placeText(l.details)}</span>}
@@ -945,9 +1001,9 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             );
           })()}
 
-          {isAdmin && liveDetail && showDetail.status !== ITEM_STATUS.DISPOSED && (
+          {canManageItem(userProfile) && liveDetail && showDetail.status !== ITEM_STATUS.DISPOSED && (
             <div style={{ marginTop:18 }}>
-              <button type="button" onClick={()=>{ setMoveSupplyForm({ supplyId:"", quantity:"0", minQuantity:"5", unit:"each" }); setShowMoveToSupply(showDetail); setActiveModal(null); }} style={{ background:"none", border:"none", color:B.textLight, fontSize:12, cursor:"pointer", fontFamily:f1 }}>
+              <button type="button" onClick={()=>{ setMoveSupplyForm({ supplyId:"", quantity:String(detailStock.quantity), minQuantity:"5", unit:"each" }); setShowMoveToSupply(showDetail); setActiveModal(null); }} style={{ background:"none", border:"none", color:B.textLight, fontSize:12, cursor:"pointer", fontFamily:f1 }}>
                 Move to Supplies →
               </button>
             </div>
@@ -957,7 +1013,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
               {itemActions(showDetail)}
               <button onClick={()=>printLabel(showDetail, config?.churchName)} style={{ ...btnS, padding:"6px 14px", fontSize:12 }}>🖨 Print Label</button>
               {canManageItem(userProfile) && showDetail.status !== ITEM_STATUS.DISPOSED && (
-                <button onClick={()=>{setRetireForm({ reason:"Broken", date:today, notes:"", recoveryValue:"" });setActiveModal({ type:'retire', item:showDetail });}} style={{ ...btnD, padding:"6px 14px", fontSize:12 }}>Retire</button>
+                <button onClick={()=>{setRetireForm({ qty:"", reason:"Broken", date:today, notes:"", recoveryValue:"" });setActiveModal({ type:'retire', item:showDetail });}} style={{ ...btnD, padding:"6px 14px", fontSize:12 }}>Retire</button>
               )}
               {isAdmin && (
                 <button onClick={()=>handleDeleteItem(showDetail)} style={{ ...btnD, padding:"6px 14px", fontSize:12, background:"#7f1d1d", borderColor:"#7f1d1d", color:B.white }}>Delete</button>
@@ -971,7 +1027,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       {showMoveToSupply && (
         <Modal open={!!showMoveToSupply} onClose={()=>setShowMoveToSupply(null)} title={`Move to Supplies: ${showMoveToSupply?.description||""}`}>
           <p style={{ fontSize:13, color:B.textMid, marginBottom:16 }}>
-            Description, location, spot, ministry, tags, and notes will carry over. The inventory record will be permanently deleted.
+            Description, count, location, spot, ministry, tags, and notes will carry over. The inventory record will be permanently deleted.
           </p>
           <FF label="Supply ID" required>
             <input style={inp} value={moveSupplyForm.supplyId} onChange={e=>setMoveSupplyForm({...moveSupplyForm, supplyId:e.target.value})} placeholder="e.g. BATT-AA (min 3 chars)" autoFocus/>
@@ -1013,6 +1069,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             <div style={{ fontSize:12, color:B.textLight, marginTop:4 }}>Link to a room to track what's in each space and suggest it when booking that room.</div>
           </FF>
         )}
+        <QtyField label="Quantity" value={itemForm.quantity} onChange={quantity=>setItemForm(f=>({...f, quantity}))} hint="How many of these you keep as one record." />
         <FF label="Condition"><select style={inp} value={itemForm.condition} onChange={e=>setItemForm({...itemForm, condition:e.target.value})}>
           <option value="New">New</option><option value="Good">Good</option><option value="Fair">Fair</option><option value="Poor">Poor</option>
         </select></FF>
@@ -1045,6 +1102,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
                 <FF label="Warranty Expiry"><input style={inp} type="date" value={itemForm.warrantyExpiry} onChange={e=>setItemForm({...itemForm, warrantyExpiry:e.target.value})}/></FF>
                 <FF label="Current Value Override ($)"><input style={inp} type="number" min="0" step="0.01" value={itemForm.estimatedValue} onChange={e=>setItemForm({...itemForm, estimatedValue:e.target.value})} placeholder="Auto-calculated"/></FF>
               </div>
+              {wholeUnits(itemForm.quantity) > 1 && <p style={{ margin:"8px 0 0", fontSize:12, color:B.textMid, fontWeight:600 }}>Enter the price and value for all {wholeUnits(itemForm.quantity)} together, not for one.</p>}
               <p style={{ margin:"8px 0 0", fontSize:11, color:B.textLight }}>Current value is auto-estimated from purchase price (straight-line, 5-yr). Enter an override to use a specific value.</p>
             </div>
           )}
@@ -1094,6 +1152,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
             <div style={{ fontSize:12, color:B.textLight, marginTop:4 }}>Link to a room to track what's in each space and suggest it when booking that room.</div>
           </FF>
         )}
+        <QtyField label="Quantity" value={itemForm.quantity} onChange={quantity=>setItemForm(f=>({...f, quantity}))} hint="How many of these you keep as one record." />
         <FF label="Condition"><select style={inp} value={itemForm.condition} onChange={e=>setItemForm({...itemForm, condition:e.target.value})}>
           <option value="New">New</option><option value="Good">Good</option><option value="Fair">Fair</option><option value="Poor">Poor</option><option value="Damaged">Damaged</option>
         </select></FF>
@@ -1126,6 +1185,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
                 <FF label="Warranty Expiry"><input style={inp} type="date" value={itemForm.warrantyExpiry} onChange={e=>setItemForm({...itemForm, warrantyExpiry:e.target.value})}/></FF>
                 <FF label="Current Value Override ($)"><input style={inp} type="number" min="0" step="0.01" value={itemForm.estimatedValue} onChange={e=>setItemForm({...itemForm, estimatedValue:e.target.value})} placeholder="Auto-calculated"/></FF>
               </div>
+              {wholeUnits(itemForm.quantity) > 1 && <p style={{ margin:"8px 0 0", fontSize:12, color:B.textMid, fontWeight:600 }}>Enter the price and value for all {wholeUnits(itemForm.quantity)} together, not for one.</p>}
               <p style={{ margin:"8px 0 0", fontSize:11, color:B.textLight }}>Current value is auto-estimated from purchase price (straight-line, 5-yr). Enter an override to use a specific value.</p>
             </div>
           )}
@@ -1147,6 +1207,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       {/* ═══ CHECK OUT MODAL ═══ */}
       <Modal open={!!showCheckOut} onClose={()=>setActiveModal(null)} title={`Check Out: ${showCheckOut?.description||""}`}>
         <FF label="Who's taking it?"><input style={inp} value={coForm.person} onChange={e=>setCoForm({...coForm, person:e.target.value})} placeholder="Person's name"/></FF>
+        {showCheckOut && itemStock(showCheckOut).quantity > 1 && <QtyField value={coForm.qty} onChange={qty=>setCoForm(f=>({...f, qty}))} max={itemStock(showCheckOut).free} hint={`${itemStock(showCheckOut).free} of ${itemStock(showCheckOut).quantity} are free.`} />}
         <FF label="Purpose"><input style={inp} value={coForm.purpose} onChange={e=>setCoForm({...coForm, purpose:e.target.value})} placeholder="e.g. Sunday worship, youth retreat"/></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
           <FF label="Ministry"><select style={inp} value={coForm.ministry} onChange={e=>setCoForm({...coForm, ministry:e.target.value})}>
@@ -1157,29 +1218,18 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
         </div>
         <FF label="Expected Return"><input style={inp} type="date" value={coForm.returnDate} onChange={e=>setCoForm({...coForm, returnDate:e.target.value})}/></FF>
         <button onClick={handleCheckOut} disabled={saving||!coForm.person.trim()} style={{ ...btnP, width:"100%", opacity:(saving||!coForm.person.trim())?.5:1, marginTop:4 }}>
-          {saving ? "Processing..." : "Check Out Item"}
+          {saving ? "Processing..." : showCheckOut && itemStock(showCheckOut).quantity > 1 ? `Check Out ${wholeUnits(coForm.qty) || ""}` : "Check Out Item"}
         </button>
       </Modal>
 
-      {/* ═══ RETURN MODAL ═══ */}
-      <Modal open={!!showReturn} onClose={()=>setActiveModal(null)} title={`Return: ${showReturn?.description||""}`}>
-        <div style={{ background:B.warmGray, borderRadius:10, padding:"12px 16px", marginBottom:16, fontSize:13, color:B.textMid }}>
-          Checked out to <strong>{showReturn?.assignedTo}</strong> {showReturn?.checkOutDate && `on ${showReturn.checkOutDate}`}
-        </div>
-        <FF label="Condition on Return"><select style={inp} value={retForm.condition} onChange={e=>setRetForm({...retForm, condition:e.target.value})}>
-          <option value="Good">Good — No issues</option>
-          <option value="Fair">Fair — Minor wear</option>
-          <option value="Poor">Poor — Needs attention</option>
-          <option value="Damaged">Damaged — Needs repair</option>
-        </select></FF>
-        {retForm.condition === 'Damaged' && <p style={{ fontSize:12, color:B.textMid, margin:"0 0 14px" }}>This item will move to Under Repair instead of Available.</p>}
-        <button onClick={handleReturn} disabled={saving} style={{ ...btnP, width:"100%", opacity:saving?.5:1, marginTop:4 }}>
-          {saving ? "Processing..." : "Return Item"}
-        </button>
-      </Modal>
+      {/* ═══ RETURN, DUE DATE, REPAIRED ═══ */}
+      {showReturn && <ReturnDialog item={showReturn} loanId={activeModal.loanId} today={today} onClose={()=>setActiveModal(null)} onSave={handleReturn} />}
+      {showDue && <DueDateDialog item={showDue} loanId={activeModal.loanId} onClose={()=>setActiveModal(null)} onSave={handleDue} />}
+      {showRepaired && <RepairedDialog item={showRepaired} onClose={()=>setActiveModal(null)} onSave={qty=>handleRepaired(showRepaired, qty)} />}
 
       {/* ═══ REPAIR MODAL ═══ */}
       <Modal open={!!showRepair} onClose={()=>setActiveModal(null)} title={`Send to Repair: ${showRepair?.description||""}`}>
+        {showRepair && itemStock(showRepair).quantity > 1 && <QtyField value={repairForm.qty} onChange={qty=>setRepairForm(f=>({...f, qty}))} max={itemStock(showRepair).free} hint={`${stockBreakdown(showRepair)}.${itemStock(showRepair).repairQty ? " The details below cover everything in repair." : ""}`} />}
         <FF label="What's the issue?"><textarea style={{...inp, minHeight:60, resize:"vertical"}} value={repairForm.issue} onChange={e=>setRepairForm({...repairForm, issue:e.target.value})} placeholder="Describe the problem..."/></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
           <FF label="Handler / Vendor"><input style={inp} value={repairForm.handler} onChange={e=>setRepairForm({...repairForm, handler:e.target.value})} placeholder="Who's fixing it?"/></FF>
@@ -1193,8 +1243,12 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       {/* ═══ RETIRE MODAL ═══ */}
       <Modal open={!!showRetire} onClose={()=>setActiveModal(null)} title={`Retire: ${showRetire?.description||""}`}>
         <div style={{ background:B.redPale, borderRadius:10, padding:"12px 16px", marginBottom:16, fontSize:13, color:B.red, fontWeight:500 }}>
-          This item will be moved to the retired list and removed from active inventory.
+          {retireStock?.quantity > 1
+            ? <>Retire some and the quantity goes down. Retire all {retireStock.quantity} and the record moves to the retired list.{retireStock.loaned > 0 && ` ${retireStock.loaned} checked out must come back before they can be retired.`}</>
+            : retireStock?.loaned ? `${retireStock.loans[0].person || "Someone"} has this item. Return it before retiring it.`
+            : "This item will be moved to the retired list and removed from active inventory."}
         </div>
+        {retireStock?.quantity > 1 && <QtyField label="How many to retire?" value={retireForm.qty} onChange={qty=>setRetireForm(f=>({...f, qty}))} max={retireStock.loaned ? retireStock.free : retireStock.quantity} hint={`${stockBreakdown(showRetire)}. The purchase price and value stay as they are; edit the item to change them.`} />}
         <FF label="Reason"><select style={inp} value={retireForm.reason} onChange={e=>setRetireForm({...retireForm, reason:e.target.value})}>
           {Object.entries(RETIRE_REASONS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </select></FF>
@@ -1203,18 +1257,18 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           <FF label="Recovery Value ($)"><input style={inp} type="number" value={retireForm.recoveryValue} onChange={e=>setRetireForm({...retireForm, recoveryValue:e.target.value})} placeholder="0.00"/></FF>
         </div>
         <FF label="Notes"><textarea style={{...inp, minHeight:60, resize:"vertical"}} value={retireForm.notes} onChange={e=>setRetireForm({...retireForm, notes:e.target.value})} placeholder="Optional details..."/></FF>
-        <button onClick={handleRetire} disabled={saving} style={{ ...btnD, width:"100%", opacity:saving?.5:1, marginTop:4 }}>
-          {saving ? "Processing..." : "Retire Item"}
+        <button onClick={handleRetire} disabled={saving||cannotRetire} style={{ ...btnD, width:"100%", opacity:(saving||cannotRetire)?.5:1, marginTop:4 }}>
+          {saving ? "Processing..." : retireStock?.quantity > 1 ? `Retire ${wholeUnits(retireForm.qty) || ""}` : "Retire Item"}
         </button>
       </Modal>
 
       {/* ═══ BULK CHECKOUT WARNING ═══ */}
       <Modal open={bulkModal === 'coWarn'} onClose={()=>setBulkModal(null)} title="Some items will be skipped">
         <div style={{ background:B.goldLight, borderRadius:10, padding:"12px 16px", marginBottom:16, fontSize:13, color:"#96750E", fontWeight:500 }}>
-          {bulkSkipped} item{bulkSkipped !== 1 ? "s" : ""} cannot be checked out (not Available) and will be skipped. Continue with {bulkCoItems.length} item{bulkCoItems.length !== 1 ? "s" : ""}?
+          {bulkSkipped} item{bulkSkipped !== 1 ? "s" : ""} cannot be checked out (none free) and will be skipped. Continue with {bulkCoItems.length} item{bulkCoItems.length !== 1 ? "s" : ""}?
         </div>
         {bulkCoItems.length === 0
-          ? <p style={{ color:B.textLight, fontSize:13, textAlign:"center" }}>No Available items in your selection.</p>
+          ? <p style={{ color:B.textLight, fontSize:13, textAlign:"center" }}>Nothing in your selection is free.</p>
           : <div style={{ display:"flex", gap:10, marginTop:4 }}>
               <button onClick={()=>setBulkModal('co')} style={{ ...btnP, flex:1 }}>Continue ({bulkCoItems.length})</button>
               <button onClick={()=>setBulkModal(null)} style={{ ...btnS, flex:1 }}>Cancel</button>
@@ -1227,6 +1281,10 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
         <div style={{ background:B.tealPale, borderRadius:10, padding:"10px 14px", marginBottom:14, fontSize:12, color:B.teal, fontFamily:f1 }}>
           These details apply to all selected items.
         </div>
+        {bulkCoItems.filter(i => itemStock(i).quantity > 1).map(i => {
+          const { free, quantity } = itemStock(items.find(x => x._docId === i._docId) || i);
+          return <QtyField key={i._docId} label={`How many: ${i.description}`} value={bulkCoQty[i._docId] ?? ""} onChange={qty=>setBulkData(d=>({...d, coQty:{...d.coQty, [i._docId]:qty}}))} max={free} hint={`${free} of ${quantity} are free.`} />;
+        })}
         <FF label="Who's taking them?"><input style={inp} value={coForm.person} onChange={e=>setCoForm({...coForm, person:e.target.value})} placeholder="Person's name"/></FF>
         <FF label="Purpose"><input style={inp} value={coForm.purpose} onChange={e=>setCoForm({...coForm, purpose:e.target.value})} placeholder="e.g. Sunday worship"/></FF>
         <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
@@ -1237,7 +1295,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           <FF label="Check-out Date"><input style={inp} type="date" value={coForm.date} onChange={e=>setCoForm({...coForm, date:e.target.value})}/></FF>
         </div>
         <FF label="Expected Return"><input style={inp} type="date" value={coForm.returnDate} onChange={e=>setCoForm({...coForm, returnDate:e.target.value})}/></FF>
-        <button onClick={handleBulkCheckout} disabled={saving||!coForm.person.trim()} style={{ ...btnP, width:"100%", opacity:(saving||!coForm.person.trim())?.5:1, marginTop:4 }}>
+        <button onClick={handleBulkCheckout} disabled={saving||!coForm.person.trim()||!bulkCoItems.every(bulkUnits)} style={{ ...btnP, width:"100%", opacity:(saving||!coForm.person.trim()||!bulkCoItems.every(bulkUnits))?.5:1, marginTop:4 }}>
           {saving ? "Processing..." : `Check Out ${bulkCoItems.length} Item${bulkCoItems.length !== 1 ? "s" : ""}`}
         </button>
       </Modal>
@@ -1245,7 +1303,9 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
       {/* ═══ BULK RETURN WARNING ═══ */}
       <Modal open={bulkModal === 'retWarn'} onClose={()=>setBulkModal(null)} title="Some items will be skipped">
         <div style={{ background:B.goldLight, borderRadius:10, padding:"12px 16px", marginBottom:16, fontSize:13, color:"#96750E", fontWeight:500 }}>
-          {bulkSkipped} item{bulkSkipped !== 1 ? "s" : ""} cannot be returned (not Checked Out or In Use) and will be skipped. Continue with {bulkRetItems.length} item{bulkRetItems.length !== 1 ? "s" : ""}?
+          {bulkSkipped > 0 && <>{bulkSkipped} item{bulkSkipped !== 1 ? "s are" : " is"} not checked out and will be skipped. </>}
+          {bulkData.shared > 0 && <>{bulkData.shared} item{bulkData.shared !== 1 ? "s have" : " has"} several borrowers and will be skipped: open {bulkData.shared !== 1 ? "each one" : "it"} to choose whose is back. </>}
+          Continue with {bulkRetItems.length} item{bulkRetItems.length !== 1 ? "s" : ""}?
         </div>
         {bulkRetItems.length === 0
           ? <p style={{ color:B.textLight, fontSize:13, textAlign:"center" }}>No returnable items in your selection.</p>
@@ -1267,7 +1327,7 @@ export function ItemsPage({ store, userProfile, scannedItemId, onScannedItemCons
           <option value="Poor">Poor — Needs attention</option>
           <option value="Damaged">Damaged — Needs repair</option>
         </select></FF>
-        {bulkRetCondition === 'Damaged' && <p style={{ fontSize:12, color:B.textMid, margin:"0 0 14px" }}>These items will move to Under Repair instead of Available.</p>}
+        {bulkRetCondition === 'Damaged' && <p style={{ fontSize:12, color:B.textMid, margin:"0 0 14px" }}>Everything returned here will move to repair.</p>}
         <button onClick={handleBulkReturn} disabled={saving} style={{ ...btnP, width:"100%", opacity:saving?.5:1, marginTop:4 }}>
           {saving ? "Processing..." : `Return ${bulkRetItems.length} Item${bulkRetItems.length !== 1 ? "s" : ""}`}
         </button>
