@@ -206,7 +206,7 @@ async function loadAttendance({ all, groups, previous, now = Date.now() }) {
       .filter(e => !e.attributes.canceled && e.attributes.starts_at >= since && Date.parse(e.attributes.starts_at) <= now);
     out[g.id] = [];
     for (const e of events) {
-      const at = e.attributes.starts_at, visitors = e.attributes.visitors_count || 0, old = known.get(e.id);
+      const at = e.attributes.starts_at, visitors = e.attributes.visitors_count ?? null, old = known.get(e.id);
       if (old?.total && old.at === at && Date.parse(at) < settled) { out[g.id].push({ ...old, visitors }); continue; }
       const r = await all(`groups/v2/events/${e.id}/attendances?per_page=100&include=person`);
       for (const x of r.included || []) if (x.type === 'Person') seen.set(x.id, { first: x.attributes.first_name || '', last: x.attributes.last_name || '' });

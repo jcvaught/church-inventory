@@ -41,8 +41,8 @@ test('names sort by last name; present sorts by share, with nothing to count las
 });
 
 test('also came: anyone marked who is not on that roster now, with dates', () => {
-  const a = { names: { v: { first: 'Vi', last: 'Sitor' } }, groups: { g1: [{ at: D('11-01'), total: 3, present: ['1', 'v', '5'], guests: ['v'] }, { at: D('10-01'), total: 1, present: ['v'], guests: ['v'] }, { at: D('02-01'), total: 1, present: ['gone'] }] } };
-  assert.deepEqual(alsoCame(data, a, 'g1', D('09-01')).map(r => [r.name, r.visitor, r.dates.length]), [['P5', false, 1], ['Vi Sitor', true, 2]]);
+  const a = { names: { v: { first: 'Vi', last: 'Sitor' } }, groups: { g1: [{ at: D('11-01'), total: 3, present: ['1', 'v', '5'], guests: ['v'] }, { at: D('10-01'), total: 1, present: ['v'] }, { at: D('02-01'), total: 1, present: ['gone'] }] } };
+  assert.deepEqual(alsoCame(data, a, 'g1', D('09-01')).map(r => [r.name, r.dates.map(d => d.visitor)]), [['P5', [false]], ['Vi Sitor', [true, false]]]);
 });
 
 test('group facts', () => {

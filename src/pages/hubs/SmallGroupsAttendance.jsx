@@ -71,14 +71,14 @@ export function SmallGroupsAttendance({ churchId, data, failedLast }) {
           {!rows.length && <p style={muted}>No one to show.</p>}
           {chosen && <>
             <h3 style={heading}>Also came ({others.length})</h3>
-            <p style={{ ...muted, marginBottom: 6 }}>Marked present in this period, but not on the group&apos;s roster now. Includes children.</p>
-            {others.length > 0 && <Table columns={[['Person'], ['Marked as'], ['Dates']]}>
-              {others.map(r => <Row key={r.id} cells={[<PersonLink key="n" id={r.id}>{r.name}</PersonLink>, r.visitor ? 'Visitor' : 'Member at the time', r.dates.map(day).join('; ')]} />)}
+            <p style={{ ...muted, marginBottom: 6 }}>Marked present in this period, but not on the group&apos;s roster now. They were marked as members unless it says visitor. Includes children.</p>
+            {others.length > 0 && <Table columns={[['Person'], ['Dates']]}>
+              {others.map(r => <Row key={r.id} cells={[<PersonLink key="n" id={r.id}>{r.name}</PersonLink>, r.dates.map(d => day(d.at) + (d.visitor ? ' (visitor)' : '')).join('; ')]} />)}
             </Table>}
             <h3 style={heading}>Meetings</h3>
             {!meetings.length && <p style={muted}>No meetings on the calendar in this period.</p>}
             {meetings.length > 0 && <Table columns={[['Date'], ['Marked present'], ['Visitors counted, not named']]}>
-              {meetings.map(m => <Row key={m.id} cells={[day(m.at), m.total || 'None marked', m.visitors || '']} />)}
+              {meetings.map(m => <Row key={m.id} cells={[day(m.at), m.total || 'None marked', m.visitors ?? '']} />)}
             </Table>}
           </>}
         </div>

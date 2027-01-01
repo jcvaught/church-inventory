@@ -47,7 +47,8 @@ export function sortRows(rows, key = 'name', down = false) {
 }
 
 // People marked present who are not on the group's roster now: visitors, and
-// people who have left. `visitor` is how they were marked the last time.
+// people who have left. Each date says whether they were
+// marked as a visitor that day.
 export function alsoCame(data, attendance, group, from) {
   const known = new Map(data.people.filter(p => !p.missing).map(p => [p.id, p])), rows = new Map();
   for (const m of recorded(attendance, group).filter(x => x.at >= from)) {
@@ -55,14 +56,12 @@ export function alsoCame(data, attendance, group, from) {
       const p = known.get(id), n = attendance.names?.[id];
       if (data.people.some(x => x.id === id && x.groups.includes(group))) continue;
       if (!rows.has(id)) {
-        rows.set(id, { id, name: p?.name || [n?.first, n?.last].filter(Boolean).join(' ') || 'Unknown record', lastName: p?.last || n?.last, dates: [], latest: '' });
+        rows.set(id, { id, name: p?.name || [n?.first, n?.last].filter(Boolean).join(' ') || 'Unknown record', lastName: p?.last || n?.last, dates: [] });
       }
-      const r = rows.get(id);
-      r.dates.push(m.at);
-      if (m.at > r.latest) { r.latest = m.at; r.visitor = (m.guests || []).includes(id); }
+      rows.get(id).dates.push({ at: m.at, visitor: (m.guests || []).includes(id) });
     }
   }
-  for (const r of rows.values()) r.dates.sort().reverse();
+  for (const r of rows.values()) r.dates.sort((a, b) => b.at.localeCompare(a.at));
   return [...rows.values()].sort(byName);
 }
 
