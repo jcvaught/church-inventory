@@ -1,6 +1,6 @@
 # COH-020 — Inventory hub: fix everything, then import FXCC's sheet
 
-Status: **Batches A, B and C shipped 2026-12-31; D and E not built.** Plan reviewed by Codex and Gemini 2026-12-31. Owner: Claude · Reviewers: Codex, Gemini. Findings behind it: `docs/backlog.md`,
+Status: **Batches A, B, C and D shipped 2026-12-31 (D's Gemini review owed); E not built.** Plan reviewed by Codex and Gemini 2026-12-31. Owner: Claude · Reviewers: Codex, Gemini. Findings behind it: `docs/backlog.md`,
 "Pre-import review, 2026-12-31".
 
 **Owner decided 2026-12-31:** all of it is fixed before the import, partial borrowing included. Sheet rooms become:
@@ -118,7 +118,8 @@ Codex and Gemini on the diff, push, then a check that it is live.
 2. Checking out from a reservation writes the loan and the reservation's status in one transaction. Returning the last of that loan marks the
    reservation Returned in the same transaction. Taking fewer than reserved is allowed;
    the rest is released. This fixes the double booking and the never-closing reservation together.
-3. Approve re-reads that item's reservations from the server first. Two approvals in the same second can still both succeed; checkout is
+3. Approve re-reads that item's reservations from the server first, and weighs the request against approved ones and loans only
+   (built that way so two competing requests do not block each other). Two approvals in the same second can still both succeed; checkout is
    the hard stop, because it counts units in a transaction.
 4. Found while building Batch A: "Repeat" with no end date, or one not after the event date, is refused with a message instead of booking
    one date. "Setup task created." shows only when the task saved. Renaming a Space updates the name on its reservations.

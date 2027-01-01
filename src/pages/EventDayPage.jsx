@@ -5,6 +5,7 @@ import { B, f1, f2, btnS } from '../components/brand/tokens.js';
 import { localDateStr } from '../utils/date.js';
 import { formatTimeRange } from '../utils/time.js';
 import { getOccurrences } from '../lib/occurrences.js';
+import { resourceText } from '../lib/equipmentBooking.js';
 import { getPerson, makeRef, shiftReadiness } from '../lib/people.js';
 import { MobileCtx } from '../hooks/useMobile.js';
 import { EmojiIcon } from '../components/primitives/EmojiIcon.jsx';
@@ -68,6 +69,8 @@ export function EventDayPage({ store, userProfile, hasHub }) {
   const showJobs = hasHub('jobs');
   const showDue = hasHub('tasks') || hasHub('maintenance');
   const showCompliance = hasHub('people_access');
+  // The feed's entry has no equipment on it; the reservation does.
+  const resourceFor = (o) => resourceText((store.reservations || []).find(r => r._docId === o.sourceId) || {}) || o.location;
   const nothingAtAll = (!showJobs || shiftOccs.length === 0) && reservationOccs.length === 0 && (!showDue || dueOccs.length === 0);
 
   // People resolver ctx for readiness (today = the viewed day, not the wall clock).
@@ -235,7 +238,7 @@ export function EventDayPage({ store, userProfile, hasHub }) {
           <div key={o.id} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, padding: '10px 0', borderTop: '1px solid ' + B.sand }}>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontFamily: f1, fontWeight: 600, fontSize: 15, color: B.navy }}>{o.title}</div>
-              {o.location && <div style={{ fontSize: 13, color: B.textMid, marginTop: 2 }}>{o.location}</div>}
+              {resourceFor(o) && <div style={{ fontSize: 13, color: B.textMid, marginTop: 2 }}>{resourceFor(o)}</div>}
             </div>
             {o.status && statusPill(o.status, '#E0F2FE', '#075985')}
           </div>

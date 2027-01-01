@@ -54,3 +54,15 @@ export function generateRecurrenceDates(startDate, freq, endDate, cap = 100) {
   }
   return dates;
 }
+
+// Every date of a repeating booking: [{ eventDate, returnDate }]. The return date keeps
+// its distance in calendar days, so a clock change inside the series cannot shift it.
+export function seriesDates(eventDate, returnDate, freq, endDate) {
+  const noon = s => new Date(s + 'T12:00:00');
+  const days = returnDate ? Math.round((noon(returnDate) - noon(eventDate)) / 86400000) : 0;
+  return generateRecurrenceDates(eventDate, freq, endDate).map(d => {
+    const back = noon(d);
+    back.setDate(back.getDate() + days);
+    return { eventDate: d, returnDate: returnDate ? localDateStr(back) : '' };
+  });
+}

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { B, f1, f2, inp } from './brand/tokens.js';
 import { matchesSearch, placeText } from '../lib/inventoryView.js';
+import { resourceText } from '../lib/equipmentBooking.js';
 
 // Global search / command palette (Cmd/Ctrl+K). Read-only over the collections
 // the store already subscribes to — no extra Firestore reads, no index. Each
@@ -66,8 +67,8 @@ function buildResults(store, canSeeHub, q) {
 
   // Reservations (core)
   take((store.reservations || []).filter(r =>
-    m(r.purpose, q) || m(r.resourceName, q) || m(r.requestedByName, q) || m(r.person, q)),
-    r => ({ key: 'res-' + r._docId, type: 'Reservation', icon: '📅', title: r.purpose || r.resourceName || 'Reservation', subtitle: [r.resourceName, r.status, r.date].filter(Boolean).join(' · '), nav: { kind: 'tab', tab: 'reservations' } }));
+    m(r.eventName, q) || m(r.purpose, q) || m(resourceText(r), q) || m(r.requestedByName, q)),
+    r => ({ key: 'res-' + r._docId, type: 'Reservation', icon: '📅', title: r.eventName || r.purpose || 'Reservation', subtitle: [resourceText(r), r.status, r.eventDate].filter(Boolean).join(' · '), nav: { kind: 'tab', tab: 'reservations' } }));
 
   return out.slice(0, TOTAL);
 }

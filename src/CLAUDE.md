@@ -15,6 +15,7 @@ src/
 ├── main.jsx                   ← React entry point; initializes Sentry (@sentry/react v10) with browserTracing + captureConsole({levels:['error']}) — defaults also catch window.onerror, unhandled rejections, and breadcrumbs. **The DSN is gated on `import.meta.env.PROD`** so only DEPLOYED builds transmit — local dev servers (incl. `npm run dev:emulator`) init the SDK but send nothing, so local/sandbox errors can't fire prod alerts (2026-06-10). Routes `?jobs=` URLs to a minimal tree (firebasePublic + PublicJobsPage) BEFORE importing App.jsx — cut anonymous bundle from ~2 MB to ~480 KB raw
 ├── hooks/
 │   ├── useMobile.js           ← MobileCtx + useWindowWidth (breakpoint 768px)
+│   ├── useReservationStatus.js ← Approve/deny/cancel/complete a reservation: refused if its status moved; Approve re-reads the item's bookings from the server (COH-020)
 │   ├── useSettingsLists.js    ← Add/rename/remove Settings list entries in a transaction; renames carry the records that use the name along (COH-020)
 │   ├── useSubscription.js     ← Subscription state hook: hasHub(), canAddUser(), isTrialing()
 │   └── useVersionCheck.js     ← Polls /version.json vs the bundle's `__BUILD_ID__` (vite define); flags a new deploy. Powers UpdateBanner. Polling, not SW — sw.js is byte-stable across deploys so `updatefound` never fires
@@ -82,6 +83,7 @@ src/
 │   ├── inventoryView.js       ← Items/Supplies search, A–Z sort, spots, automatic IDs, remembered-filter fallback, Space→Location fill (pure, tested)
 │   ├── settingsLists.js       ← Rules for renaming/removing a Settings list entry; `followLocation` for an open audit (pure, tested)
 │   ├── itemStock.js           ← What an item's `quantity`/`loans`/`repairQty` mean: units free, badge text, overdue loans, status filters. Older records without `loans` read as one whole-item loan. `itemLoans` has a server twin in `functions/lib/attention.js` (pure, tested)
+│   ├── equipmentBooking.js    ← Are enough units free on these dates (`equipmentAvailability`, `bookingProblem`), what a checkout/return does to its reservation, `resourceText`, and bundle lines (pure, tested)
 │   ├── itemTransitions.js     ← The only rules for changing item stock (check out, return, repair, retire, move, delete…); run inside the store's transaction (pure, tested)
 │   ├── itemUsage.js           ← Checkout counts and average days out from the activity log, paired by `details.loanId` (pure, tested)
 │   ├── supplyStock.js         ← What a supply's count means (not counted / out / low) and how it may change; server twin of `isLowStock` in `functions/lib/attention.js` (pure, tested)

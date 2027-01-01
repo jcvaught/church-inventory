@@ -18,6 +18,8 @@ import { taskQueryArms, mergeArchiveArms } from './utils/workQueries.js';
 import { activityLaneBounds, mergeActivityLanes } from './lib/activity-lanes.js';
 import { describeError } from './lib/saveError.js';
 import { transitionItem, isRowForRecord, mergeHistory } from './lib/itemTransitions.js';
+import { reservationCheckedOut, reservationEnded } from './lib/equipmentBooking.js';
+import { useReservationStatus } from './hooks/useReservationStatus.js';
 import { itemStock, wholeUnits } from './lib/itemStock.js';
 import { sortByName } from './lib/inventoryView.js';
 import { useSettingsLists } from './hooks/useSettingsLists.js';
@@ -602,6 +604,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
 
   // Stock changes read the current record in the same transaction that writes it
   // (rules in lib/itemTransitions.js). `extra` = other fields saved with the change.
+  // A reservation follows its loan in the same transaction: Checked Out when the units
+  // go, Returned when the last of them is back.
   // Returns { prior, updates }, or null when refused — setError has then shown why.
   const runItemTransition = useCallback(async (docId, action, data, extra = {}) => {
     const ref = doc(db, 'churches', churchId, 'items', docId);
@@ -610,8 +614,22 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
       const prior = snap.exists() ? snap.data() : null;
       const { updates, error: reason } = transitionItem(prior, action, data);
       if (reason) return { reason };
+      const now = new Date().toISOString();
+      const resId = action === 'check_out' ? data.reservationId : action === 'return' ? reservationEnded(prior, updates) : null;
+      if (resId) {
+        const resRef = doc(db, 'churches', churchId, 'reservations', resId);
+        const resSnap = await tx.get(resRef);
+        const res = resSnap.exists() ? resSnap.data() : null;
+        if (action === 'check_out') {
+          const out = reservationCheckedOut(res, wholeUnits(data.qty) || 1, now);
+          if (out.error) return { reason: out.error };
+          tx.update(resRef, out.updates);
+        } else if (res?.status === 'Checked Out') {
+          tx.update(resRef, { status: 'Returned', returnedAt: now });
+        }
+      }
       if (action === 'delete') tx.delete(ref);
-      else tx.update(ref, { ...extra, ...updates, updatedAt: new Date().toISOString() });
+      else tx.update(ref, { ...extra, ...updates, updatedAt: now });
       return { prior, updates };
     });
     if (result.reason) { setError(result.reason); return null; }
@@ -646,7 +664,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     } catch (err) { handleErr(err); return false; }
   }, [churchId, runItemTransition]);
 
-  // `data.qty` units (default 1) to `data.person`.
+  // `data.qty` units (default 1) to `data.person`; `data.reservationId` = the approved reservation they go out on.
   const checkOutItem = useCallback(async (docId, data, userId, _userName) => {
     try {
       // Starts with the time, so ids sort in the order the loans were made.
@@ -961,6 +979,8 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
       return true;
     } catch (err) { handleErr(err); return false; }
   }, [churchId]);
+
+  const changeReservationStatus = useReservationStatus({ churchId, handleErr, setError });
 
   // ── User management ──
   const updateUser = useCallback(async (userId, updates) => {
@@ -1282,8 +1302,9 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
   }, [churchId]);
 
   // ── Bundles ──
+  // Each returns whether it was saved.
   const addBundle = useCallback(async (bundle, userId, userName) => {
-    if (createBlocked('bundle')) return;
+    if (createBlocked('bundle')) return false;
     try {
       await addDoc(collection(db, 'churches', churchId, 'bundles'), {
         ...bundle,
@@ -1291,19 +1312,22 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
         createdByName: userName,
         createdAt: new Date().toISOString()
       });
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const updateBundle = useCallback(async (docId, updates) => {
     try {
       await updateDoc(doc(db, 'churches', churchId, 'bundles', docId), updates);
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   const deleteBundle = useCallback(async (docId) => {
     try {
       await deleteDoc(doc(db, 'churches', churchId, 'bundles', docId));
-    } catch (err) { handleErr(err); }
+      return true;
+    } catch (err) { handleErr(err); return false; }
   }, [churchId]);
 
   // ── Notification config ──
@@ -1996,7 +2020,7 @@ export function useFirestore(churchId, userProfile, createGuard = null) {
     addSupply, updateSupply, useSupply, restockSupply, setSupplyCount, deleteSupply,
     moveItemToSupply, moveSupplyToItem,
     logActivity,
-    addReservation, updateReservation,
+    addReservation, updateReservation, changeReservationStatus,
     updateUser, removeUser,
     addTicket, updateTicket, addTicketComment, updateTicketComment, deleteTicketComment, deleteTicket, addMaintenanceTags,
     addVendor, updateVendor, deleteVendor,

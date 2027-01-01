@@ -23,7 +23,7 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ### COH-020 — Inventory quantities, spots, uncounted supplies, and FXCC's sheet import
 
-- Status: **In progress**. Batches A, B and C merged 2026-12-31 (C receipts below). Next: Batch D, not started.
+- Status: **In progress**. Batches A to D merged 2026-12-31 (receipts below). Next: Batch E (import preview), not started.
 - Batch B receipts: web `8dc9643` confirmed live in a browser; `getAttentionDigest`, `sendWeeklyAttentionDigest`, `sendWeeklyInsightsDigest`
   deployed after it, invokers intact (callable probe 401 JSON). Codex reviewed twice: dialog fix and manager check on removal added; two people
   renaming one entry to different names at once is accepted (CHANGELOG). Gemini reviewed 2026-12-31 (see below). The digests' first scheduled run
@@ -33,6 +33,11 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
   (a failed log write does not fail the save); one accepted (a tab from before the deploy can retire an item that has loans).
   Web `d3492f8` confirmed live in a browser; the three digest functions deployed after it (callable probe 401 JSON). Their first scheduled
   run on this code had not happened when this was written. Gemini reviewed 2026-12-31: nine fixes across B and C, web only (CHANGELOG); `c877182` confirmed live, Codex reviewed.
+- Batch D: 338 unit tests; emulator run as admin and manager (laptop) and member (phone): overbooking, repeats, Approve against a booking
+  approved elsewhere, two people checking out one reservation at once, partial and last return, room hold, Space rename, bundles, and a bundle
+  retry after a forced failure. Codex (`gpt-5.6-luna`, high) reported five: one fixed (borrower editable on a bundle retry); two not
+  reachable or no such data; one intended (a future-dated loan holds its units now); one left (digest quantity, CHANGELOG). **Gemini review
+  owed**: quota exhausted, resets about 2027-01-03. Handler and rules suites not run: no functions or rules changed.
 - Plan: `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Owner: Claude · Reviewers: Codex, Gemini.
 - Scope: Items, Supplies, Reservations, Coordination, Dashboard, Insights, Accountability, Settings lists, `itemTransitions.js`, both `attention.js`.
   No rules change. The import writes production data and needs its own yes.

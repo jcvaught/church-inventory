@@ -10,8 +10,9 @@ re-rank it with John before starting #2.
 
 0a. **Inventory hub fixes (COH-018)**: Batches 0–2 shipped 2026-12-24 (Gemini review of Batch 2 owed, quota resets ~12-27); Batch 3 is planned in
    `docs/COH-018-INVENTORY-HUB-PLAN-2026-12-24.md`. Next is Batch 3 (form labels).
-0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: **Batches A, B and C shipped 2026-12-31** (spots, search, renames;
-   uncounted supplies, ministry renames; quantities and partial borrowing; see CHANGELOG): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch D. Gemini reviews of B and C done, fixes shipped 2026-12-31.
+0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: **Batches A to D shipped 2026-12-31** (spots, search, renames;
+   uncounted supplies, ministry renames; quantities and partial borrowing; reservations and bundles by quantity; see CHANGELOG): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch E, the import
+   (preview first; writing needs John's yes). Gemini review of D owed: its quota resets about 2027-01-03.
 0c. **Small groups hub with maps** (owner request, 2026-12-31): high priority. John will explain more later;
    no scope, spec or start date yet. Get the details from John before planning or building.
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
@@ -28,7 +29,8 @@ re-rank it with John before starting #2.
    Asked 2026-12-23, not answered.
 6. **#6 AC-07 is settled, not blocked**: DEC-2026-006 (2026-08-29) accepted member-editable maintenance and says not to
    re-raise it. Told John 2026-12-23. The next rules gate is #2 D-8 alone, and its rule must still allow instant booking of
-   "open" rooms and members cancelling their own approved recurring bookings.
+   "open" rooms and members cancelling their own approved recurring bookings. Since COH-020 Batch D it must also allow any
+   member returning equipment to move its reservation from Checked Out to Returned (`returnItem`, one transaction).
 
 ## Priority order (DEC-2026-020, 2026-09-10)
 

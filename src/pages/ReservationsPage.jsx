@@ -11,8 +11,10 @@ import { useFlash, FlashToast } from '../components/primitives/FlashToast.jsx';
 import { useConfirm } from '../components/primitives/ConfirmDialog.jsx';
 import { exportReservationsCSV } from '../utils/csv.js';
 import { ITEM_STATUS, RES_STATUS, RESOURCE_TYPE } from '../utils/constants.js';
-import { itemStock, stockBadge } from '../lib/itemStock.js';
-import { localDateStr, generateRecurrenceDates, RECURRENCE_FREQS } from '../utils/date.js';
+import { itemStock, stockBadge, wholeUnits } from '../lib/itemStock.js';
+import { bookingProblem, equipmentAvailability, reservedQty, resourceText } from '../lib/equipmentBooking.js';
+import { QtyField } from '../components/ItemLoans.jsx';
+import { localDateStr, seriesDates, RECURRENCE_FREQS } from '../utils/date.js';
 import { findRoomConflict, roomUnavailability, seriesCancelTargets } from '../utils/reservationConflict.js';
 import { monthMatrix, windowGroups } from '../utils/calendarGrid.js';
 import { EmojiIcon } from '../components/primitives/EmojiIcon.jsx';
@@ -85,7 +87,7 @@ function ReservationCalendar({ reservations, rooms, onClick, isMobile, todayStr 
                 <span style={{ width:8, height:8, borderRadius:'50%', background:colorFor(r), flexShrink:0 }}/>
                 <div style={{ flex:1 }}>
                   <div style={{ fontSize:14, fontWeight:600, color:B.navy, fontFamily:f1 }}>{r.eventName}</div>
-                  <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>{r.eventDate}{r.startTime ? ' · '+r.startTime+(r.endTime?'–'+r.endTime:'') : ''} · {r.resourceType==='room' ? (r.roomName||'Space') : (r.itemDesc||'Equipment')}</div>
+                  <div style={{ fontSize:12, color:B.textLight, marginTop:2 }}>{r.eventDate}{r.startTime ? ' · '+r.startTime+(r.endTime?'–'+r.endTime:'') : ''} · {resourceText(r) || (r.resourceType==='room' ? 'Space' : 'Equipment')}</div>
                 </div>
                 <span style={{ fontSize:11, color:B.textLight, fontFamily:f1 }}>{r.status}</span>
               </div>
@@ -149,7 +151,7 @@ function ReservationCalendar({ reservations, rooms, onClick, isMobile, todayStr 
 }
 
 export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
-  const { items, settings, reservations, users, rooms, tasks, notificationConfig, config, addReservation, updateReservation, checkOutItem, addTask, logActivity } = store;
+  const { items, settings, reservations, users, rooms, tasks, notificationConfig, config, addReservation, updateReservation, changeReservationStatus, checkOutItem, addTask, logActivity } = store;
   const canUseTasks = typeof userCanSeeHub === 'function' ? userCanSeeHub('tasks') : true;
   const activeItems = useMemo(() => items.filter(i => i.status !== ITEM_STATUS.DISPOSED), [items]);
   const activeRooms = useMemo(() => (rooms || []).filter(r => r.active !== false), [rooms]);
@@ -188,7 +190,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   const [resourceType, setResourceType] = useState(() => localStorage.getItem('res_resourceType') || RESOURCE_TYPE.ITEM);
   function setResourceTypePersisted(val) { setResourceType(val); localStorage.setItem('res_resourceType', val); }
-  const emptyRes = { itemDocId:"", itemId:"", itemDesc:"", roomDocId:"", roomName:"", eventName:"", eventDate:"", returnDate:"", startTime:"", endTime:"", setupMinutes:"", teardownMinutes:"", expectedAttendance:"", contactName:"", contactPhone:"", purpose:"", ministry:"", notes:"" };
+  const emptyRes = { itemDocId:"", itemId:"", itemDesc:"", quantity:"1", roomDocId:"", roomName:"", eventName:"", eventDate:"", returnDate:"", startTime:"", endTime:"", setupMinutes:"", teardownMinutes:"", expectedAttendance:"", contactName:"", contactPhone:"", purpose:"", ministry:"", notes:"" };
   const [form, setForm] = useState(emptyRes);
   const [allDay, setAllDay] = useState(false); // room bookings: all-day vs timed
   const [showBuffers, setShowBuffers] = useState(false); // tucked-away setup/teardown editor
@@ -204,11 +206,15 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
   // ── Phase 6: cross-hub moat — equipment holds + setup task off a room booking ──
   const [eqHoldRes, setEqHoldRes] = useState(null);      // room booking we're holding equipment for
   const [eqHoldItem, setEqHoldItem] = useState("");      // chosen item docId
+  const [eqHoldQty, setEqHoldQty] = useState("1");
   const [eqHoldErr, setEqHoldErr] = useState("");
   const [eqHoldSaving, setEqHoldSaving] = useState(false);
   const [setupRes, setSetupRes] = useState(null);        // room booking we're creating a setup task for
   const [setupForm, setSetupForm] = useState({ name:"", dueDate:"", description:"" });
   const [setupSaving, setSetupSaving] = useState(false);
+  const [takeRes, setTakeRes] = useState(null); // approved reservation of several units being checked out
+  const [takeQty, setTakeQty] = useState("");
+  const today = localDateStr(new Date());
 
   // Active equipment holds linked to a given room booking (excludes denied/cancelled).
   function heldEquipmentFor(res) {
@@ -241,24 +247,17 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
       .sort((a, b) => (b.match - a.match) || String(a.i.description||'').localeCompare(String(b.i.description||'')));
   }
 
-  function openEqHold(res) { setEqHoldRes(res); setEqHoldItem(""); setEqHoldErr(""); }
+  function openEqHold(res) { setEqHoldRes(res); setEqHoldItem(""); setEqHoldQty("1"); setEqHoldErr(""); }
   async function handleReserveEquipment() {
     if (!eqHoldRes || !eqHoldItem) return;
     const item = activeItems.find(i => i._docId === eqHoldItem);
     if (!item) return;
     const eventDate = eqHoldRes.eventDate;
     const returnDate = eqHoldRes.returnDate || "";
-    // Reuse the same item date-overlap conflict guard as the main add flow.
-    const conflict = reservations.find(r => {
-      if (r.itemDocId !== eqHoldItem) return false;
-      if (r.status !== RES_STATUS.PENDING && r.status !== RES_STATUS.APPROVED) return false;
-      const bStart = r.eventDate, bEnd = r.returnDate || r.eventDate;
-      return eventDate <= bEnd && (returnDate || eventDate) >= bStart;
-    });
-    if (conflict) {
-      setEqHoldErr(`"${item.description}" is already reserved for "${conflict.eventName}" (${conflict.status}) on ${conflict.eventDate}${conflict.returnDate && conflict.returnDate !== conflict.eventDate ? " – "+conflict.returnDate : ""}.`);
-      return;
-    }
+    const qty = itemStock(item).quantity === 1 ? 1 : wholeUnits(eqHoldQty);
+    if (!qty) { setEqHoldErr("Enter how many you need."); return; }
+    const problem = bookingProblem({ item, qty, from: eventDate, to: returnDate, reservations, today });
+    if (problem) { setEqHoldErr(problem); return; }
     // A coordinator placing a hold off an existing booking can approve it anyway,
     // so admins/managers create it Approved; a member's hold stays Pending.
     const autoApprove = isAdmin || isManager;
@@ -269,6 +268,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         itemDocId: item._docId,
         itemId: item.itemId,
         itemDesc: item.description,
+        quantity: qty,
         eventName: eqHoldRes.eventName,
         eventDate,
         returnDate,
@@ -301,12 +301,11 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         ministry: setupRes.ministry || "",
         linkedReservationDocId: setupRes._docId,
       }, userId, userName);
-      if (taskDocId) {
-        await updateReservation(setupRes._docId, { linkedSetupTaskDocId: taskDocId });
-        setShowDetail(prev => prev && prev._docId === setupRes._docId ? { ...prev, linkedSetupTaskDocId: taskDocId } : prev);
-      }
+      if (!taskDocId) { setSetupSaving(false); return; } // not created; the store already said why
+      const linked = await updateReservation(setupRes._docId, { linkedSetupTaskDocId: taskDocId });
       setSetupRes(null);
-      flash("Setup task created.");
+      if (linked) flash("Setup task created.");
+      else flashError("The setup task is on the Work board, but it could not be linked to this booking.");
     } catch { flashError("Could not create the setup task."); }
     setSetupSaving(false);
   }
@@ -361,25 +360,36 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
       setupMinutes: form.setupMinutes ? parseInt(form.setupMinutes, 10) : 0,
       teardownMinutes: form.teardownMinutes ? parseInt(form.teardownMinutes, 10) : 0,
     } : {};
-    // Rooms get time-aware conflict detection (findRoomConflict); items stay date-overlap.
+    if (!isRoom && !formItem) { setConflictErr("That item is no longer available. Choose another."); return; }
+    const qty = isRoom ? null : itemStock(formItem).quantity === 1 ? 1 : wholeUnits(form.quantity);
+    if (!isRoom && !qty) { setConflictErr("Enter how many you need."); return; }
+    if (recurring && (!recurrenceEnd || recurrenceEnd <= form.eventDate)) {
+      setConflictErr("Choose a \"Repeat until\" date after the event date, or turn off Repeat."); return;
+    }
+    const allDates = recurring
+      ? seriesDates(form.eventDate, form.returnDate, recurrenceFreq, recurrenceEnd)
+      : [{ eventDate: form.eventDate, returnDate: form.returnDate }];
+    if (recurring && allDates.length < 2) {
+      setConflictErr("Nothing would repeat by that date. Choose a later \"Repeat until\" date, or turn off Repeat."); return;
+    }
     const seriesKey = JSON.stringify([resourceType, form, allDay, recurrenceFreq, recurrenceEnd]);
     const partial = recurring && partialSeries.current?.key === seriesKey ? partialSeries.current : null;
     const others = partial ? reservations.filter(r => r.recurrenceGroupId !== partial.groupId) : reservations;
-    const itemConflict = (eventDate, returnDate) => others.find(r => {
-      if (r.itemDocId !== form.itemDocId) return false;
-      if (r.status !== RES_STATUS.PENDING && r.status !== RES_STATUS.APPROVED) return false;
-      const bStart = r.eventDate, bEnd = r.returnDate || r.eventDate;
-      return eventDate <= bEnd && (returnDate || eventDate) >= bStart;
-    });
-    const conflictFor = (eventDate, returnDate) => isRoom
-      ? findRoomConflict({ roomDocId: form.roomDocId, eventDate, returnDate, ...times }, others)
-      : itemConflict(eventDate, returnDate);
-    const conflictMsg = (c, dateLabel) => {
+    // Rooms get time-aware conflict detection (findRoomConflict); equipment counts units by day.
+    const roomProblem = (eventDate, returnDate) => {
+      const c = findRoomConflict({ roomDocId: form.roomDocId, eventDate, returnDate, ...times }, others);
+      if (!c) return null;
       const when = (timed && c.startTime)
         ? `${c.eventDate} at ${c.startTime}${c.endTime ? "–"+c.endTime : ""}`
         : `${c.eventDate}${c.returnDate && c.returnDate !== c.eventDate ? " – "+c.returnDate : ""}`;
-      return `Conflict${dateLabel ? ` on ${dateLabel}` : ""}: "${c.eventName}" (${c.status}) already has this ${isRoom ? "space" : "item"} on ${when}. Pick a different ${isRoom ? "space" : "item"}, date${isRoom ? ", or time" : ""}.`;
+      return `Conflict${recurring ? ` on ${eventDate}` : ""}: "${c.eventName}" (${c.status}) already has this space on ${when}. Pick a different space, date, or time.`;
     };
+    // Dates of one series can overlap each other (a 10-day loan every week), so each date
+    // is checked with the ones before it.
+    const itemProblem = (d, i) => bookingProblem({
+      item: formItem, qty, from: d.eventDate, to: d.returnDate, today,
+      reservations: [...others, ...allDates.slice(0, i).map(e => ({ ...e, itemDocId: form.itemDocId, status: RES_STATUS.PENDING, quantity: qty, sameSeries: true }))],
+    });
     // Room availability rules (blackout dates / weekly blocked hours) — a hard block.
     const selectedRoom = isRoom ? activeRooms.find(rm => rm._docId === form.roomDocId) : null;
     const unavailableFor = (eventDate, returnDate) => selectedRoom
@@ -391,10 +401,12 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         : "unavailable";
       return `${form.roomName || "This space"} is unavailable on ${dateLabel || b.date} — ${reason}.`;
     };
-    const blocked = unavailableFor(form.eventDate, form.returnDate);
-    if (blocked) { setConflictErr(unavailableMsg(blocked)); return; }
-    const conflict = conflictFor(form.eventDate, form.returnDate);
-    if (conflict) { setConflictErr(conflictMsg(conflict)); return; }
+    for (const [i, d] of allDates.entries()) {
+      const blocked = unavailableFor(d.eventDate, d.returnDate);
+      const problem = blocked ? unavailableMsg(blocked, recurring && d.eventDate)
+        : isRoom ? roomProblem(d.eventDate, d.returnDate) : itemProblem(d, i);
+      if (problem) { setConflictErr(problem + (recurring ? " Adjust the series dates." : "")); return; }
+    }
     // Auto-approve (Phase 4): an "open" space books instantly for anyone; otherwise
     // the church's auto-approve setting lets a booker who could approve it anyway
     // (admin / ministry-manager / per-space approver) skip the Pending step.
@@ -432,6 +444,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         itemDocId: form.itemDocId,
         itemId: form.itemId,
         itemDesc: form.itemDesc,
+        quantity: qty,
         eventName: form.eventName,
         eventDate: form.eventDate,
         returnDate: form.returnDate,
@@ -440,29 +453,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         notes: form.notes,
         ...approvalFields,
       };
-      if (recurring && recurrenceEnd && recurrenceEnd > form.eventDate) {
-        const retOffset = form.returnDate
-          ? (new Date(form.returnDate + 'T00:00:00') - new Date(form.eventDate + 'T00:00:00'))
-          : 0;
-        const allEventDates = generateRecurrenceDates(form.eventDate, recurrenceFreq, recurrenceEnd);
-        const allDates = allEventDates.map(evDate => ({
-          eventDate: evDate,
-          returnDate: form.returnDate ? localDateStr(new Date(new Date(evDate + 'T00:00:00').getTime() + retOffset)) : '',
-        }));
-        for (const d of allDates) {
-          const blk = unavailableFor(d.eventDate, d.returnDate);
-          if (blk) {
-            setConflictErr(unavailableMsg(blk, d.eventDate) + " Adjust the series dates.");
-            setSaving(false);
-            return;
-          }
-          const seriesConflict = conflictFor(d.eventDate, d.returnDate);
-          if (seriesConflict) {
-            setConflictErr(conflictMsg(seriesConflict, d.eventDate) + " Adjust the series dates.");
-            setSaving(false);
-            return;
-          }
-        }
+      if (recurring) {
         const series = partial || { key: seriesKey, groupId: crypto.randomUUID(), saved: new Set() };
         partialSeries.current = series;
         for (const d of allDates) {
@@ -495,14 +486,14 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleApprove(res) {
     setSaving(true);
-    if (!await updateReservation(res._docId, { status:RES_STATUS.APPROVED, approvedBy:userId, approvedByName:userName, approvedAt:new Date().toISOString() })) { setSaving(false); return; } // not saved: tell no one it was
+    if (!await changeReservationStatus(res, { status:RES_STATUS.APPROVED, approvedBy:userId, approvedByName:userName, approvedAt:new Date().toISOString() })) { setSaving(false); return; } // not saved: tell no one it was
     await logActivity("reservation_approved", res.itemId || res.roomDocId, userId, { eventName:res.eventName, requestedBy:res.requestedByName }, res.itemDocId);
     const requester = (users||[]).find(u => u.id === res.requestedBy);
     sendReservationEmail(requester?.email, res.requestedByName, 'approved', {
-      eventName: res.eventName, resourceDesc: res.itemDesc || res.roomName || '',
+      eventName: res.eventName, resourceDesc: resourceText(res),
       eventDate: formatDate(res.eventDate), actionBy: userName,
     });
-    notify({ churchId: userProfile?.churchId, recipientUids: [res.requestedBy], type: 'reservation_decided', title: 'Reservation approved', body: `${res.eventName} — ${res.itemDesc || res.roomName || ''}`, link: { kind: 'tab', tab: 'reservations' } });
+    notify({ churchId: userProfile?.churchId, recipientUids: [res.requestedBy], type: 'reservation_decided', title: 'Reservation approved', body: `${res.eventName} — ${resourceText(res)}`, link: { kind: 'tab', tab: 'reservations' } });
     flash("Reservation approved!");
     setShowDetail(null);
     setSaving(false);
@@ -510,14 +501,14 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleDeny(res) {
     setSaving(true);
-    if (!await updateReservation(res._docId, { status:RES_STATUS.DENIED, deniedBy:userId, deniedByName:userName, deniedAt:new Date().toISOString() })) { setSaving(false); return; } // not saved: tell no one it was
+    if (!await changeReservationStatus(res, { status:RES_STATUS.DENIED, deniedBy:userId, deniedByName:userName, deniedAt:new Date().toISOString() })) { setSaving(false); return; } // not saved: tell no one it was
     await logActivity("reservation_denied", res.itemId || res.roomDocId, userId, { eventName:res.eventName, requestedBy:res.requestedByName }, res.itemDocId);
     const requester = (users||[]).find(u => u.id === res.requestedBy);
     sendReservationEmail(requester?.email, res.requestedByName, 'denied', {
-      eventName: res.eventName, resourceDesc: res.itemDesc || res.roomName || '',
+      eventName: res.eventName, resourceDesc: resourceText(res),
       eventDate: formatDate(res.eventDate), actionBy: userName,
     });
-    notify({ churchId: userProfile?.churchId, recipientUids: [res.requestedBy], type: 'reservation_decided', title: 'Reservation denied', body: `${res.eventName} — ${res.itemDesc || res.roomName || ''}`, link: { kind: 'tab', tab: 'reservations' } });
+    notify({ churchId: userProfile?.churchId, recipientUids: [res.requestedBy], type: 'reservation_decided', title: 'Reservation denied', body: `${res.eventName} — ${resourceText(res)}`, link: { kind: 'tab', tab: 'reservations' } });
     flash("Reservation denied.");
     setShowDetail(null);
     setSaving(false);
@@ -525,7 +516,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleCancel(res) {
     setSaving(true);
-    if (!await updateReservation(res._docId, { status:RES_STATUS.CANCELLED })) { setSaving(false); return; } // not saved: tell no one it was
+    if (!await changeReservationStatus(res, { status:RES_STATUS.CANCELLED })) { setSaving(false); return; } // not saved: tell no one it was
     flash("Reservation cancelled.");
     setShowDetail(null);
     setSaving(false);
@@ -539,7 +530,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
     const targets = seriesCancelTargets(res, reservations, scope);
     if (targets.length === 0) { setCancelScopeRes(null); return; }
     setSaving(true);
-    const results = await Promise.all(targets.map(t => updateReservation(t._docId, { status: RES_STATUS.CANCELLED })));
+    const results = await Promise.all(targets.map(t => changeReservationStatus(t, { status: RES_STATUS.CANCELLED })));
     const done = results.filter(Boolean).length;
     if (done === 0) { setSaving(false); return; }
     await logActivity("reservation_cancelled", res.itemId || res.roomDocId, userId, { eventName: res.eventName, scope, count: done }, res.itemDocId);
@@ -552,42 +543,59 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
 
   async function handleMarkRoomComplete(res) {
     setSaving(true);
-    if (!await updateReservation(res._docId, { status: RES_STATUS.RETURNED })) { setSaving(false); return; } // not saved: tell no one it was
+    if (!await changeReservationStatus(res, { status: RES_STATUS.RETURNED })) { setSaving(false); return; } // not saved: tell no one it was
     flash("Space reservation marked as complete.");
     setShowDetail(null);
     setSaving(false);
   }
 
-  async function handleCheckOutFromRes(res) {
-    if (res.resourceType === RESOURCE_TYPE.ROOM) return;
-    const currentItem = items.find(i => i._docId === res.itemDocId);
-    if (currentItem && itemStock(currentItem).free < 1) {
-      flashError(`Item is currently "${stockBadge(currentItem).label}" and cannot be checked out.`);
+  // One unit goes straight out. Several ask how many, because fewer may be needed or free.
+  function startCheckOutFromRes(res) {
+    const item = items.find(i => i._docId === res.itemDocId);
+    if (!item) { flashError("This item is no longer in the inventory."); return; }
+    const { free } = itemStock(item);
+    if (free < 1) {
+      flashError(`Item is currently "${stockBadge(item).label}" and cannot be checked out.`);
       return;
     }
+    if (reservedQty(res) === 1) { handleCheckOutFromRes(res, 1); return; }
+    setTakeQty(String(Math.min(free, reservedQty(res))));
+    setTakeRes(res);
+  }
+  // The loan and the reservation's status save together, or neither does.
+  async function handleCheckOutFromRes(res, qty) {
     setSaving(true);
-    try {
-      const ok = await checkOutItem(res.itemDocId, {
-        itemId: res.itemId,
-        person: res.requestedByName,
-        purpose: res.purpose || res.eventName,
-        ministry: res.ministry,
-        date: localDateStr(new Date()),
-        returnDate: res.returnDate || res.eventDate,
-        reservationId: res._docId,
-      }, userId, userName);
-      if (!ok) { setSaving(false); return; } // item not checked out; leave the reservation as it was
-      const marked = await updateReservation(res._docId, { status:RES_STATUS.CHECKED_OUT, checkedOutAt:new Date().toISOString() });
-      if (marked) flash("Item checked out from reservation!");
-      else flashError("The item is checked out, but this reservation could not be updated and still shows as approved.");
-      setShowDetail(null);
-    } catch(e) { flashError("Error: "+e.message); }
+    const ok = await checkOutItem(res.itemDocId, {
+      itemId: res.itemId,
+      qty,
+      person: res.requestedByName,
+      purpose: res.purpose || res.eventName,
+      ministry: res.ministry,
+      date: today,
+      returnDate: res.returnDate || res.eventDate,
+      reservationId: res._docId,
+    }, userId, userName);
     setSaving(false);
+    if (!ok) return; // nothing changed; the store already said why
+    setTakeRes(null);
+    setShowDetail(null);
+    flash(qty > 1 ? `${qty} checked out from reservation!` : "Item checked out from reservation!");
+  }
+
+  const formItem = activeItems.find(i => i._docId === form.itemDocId);
+  // "How many?" for an item there are several of, with what is free on the chosen dates.
+  function quantityField(item, value, onChange, from, to) {
+    if (!item || itemStock(item).quantity === 1) return null;
+    const { quantity } = itemStock(item);
+    const free = from ? equipmentAvailability({ item, from, to, reservations, today }).free : null;
+    return <QtyField label="How many?" value={value} onChange={onChange} max={quantity}
+      hint={free === null ? `There are ${quantity}. Choose a date to see how many are free.` : `${free} of ${quantity} free ${to && to > from ? 'on every day of these dates' : 'on that date'}.`} />;
   }
 
   function handleSelectItem(docId) {
     const item = activeItems.find(i => i._docId === docId);
-    if (item) setForm(f => ({ ...f, itemDocId:docId, itemId:item.itemId, itemDesc:item.description }));
+    setForm(f => ({ ...f, itemDocId:docId, itemId:item?.itemId || '', itemDesc:item?.description || '', quantity:'1' }));
+    setConflictErr('');
   }
 
   function formatDate(d) {
@@ -595,7 +603,6 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
     return new Date(d+"T00:00:00").toLocaleDateString("en-US", { month:"short", day:"numeric", year:"numeric" });
   }
 
-  const today = localDateStr(new Date());
   const pending = reservations.filter(r => r.status === RES_STATUS.PENDING);
   const approved = reservations.filter(r => r.status === RES_STATUS.APPROVED);
 
@@ -683,7 +690,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
                     <div style={{ fontSize:14, color:B.textMid }}>
                       {r.resourceType === RESOURCE_TYPE.ROOM
                         ? <><span style={{ fontSize:12, background:B.tealPale, color:B.teal, borderRadius:20, padding:"1px 8px", fontWeight:700, fontFamily:f1, marginRight:6 }}>🏛️ Space</span><span style={{ fontWeight:600 }}>{r.roomName}</span></>
-                        : <><span style={{ fontWeight:600 }}>{r.itemDesc}</span><span style={{ color:B.textLight, marginLeft:6 }}>({r.itemId})</span></>
+                        : <><span style={{ fontWeight:600 }}>{resourceText(r)}</span><span style={{ color:B.textLight, marginLeft:6 }}>({r.itemId})</span></>
                       }
                     </div>
                     <div style={{ fontSize:13, color:B.textLight, marginTop:4 }}>
@@ -711,7 +718,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         {/* Resource type toggle */}
         <div style={{ display:"flex", gap:8, marginBottom:16 }}>
           {[['item','📦 Equipment'], ['room','🏛️ Space']].map(([val, label]) => (
-            <button key={val} onClick={() => { setResourceTypePersisted(val); setForm(f => ({ ...f, itemDocId:'', itemId:'', itemDesc:'', roomDocId:'', roomName:'' })); setConflictErr(''); }}
+            <button key={val} onClick={() => { setResourceTypePersisted(val); setForm(f => ({ ...f, itemDocId:'', itemId:'', itemDesc:'', quantity:'1', roomDocId:'', roomName:'' })); setConflictErr(''); }}
               style={{ flex:1, padding:"9px 0", borderRadius:10, border:"1px solid "+(resourceType===val ? B.teal : B.sand), background:resourceType===val ? B.tealPale : B.white, color:resourceType===val ? B.teal : B.textMid, fontFamily:f1, fontWeight:700, fontSize:13, cursor:"pointer" }}>
               {label}
             </button>
@@ -736,12 +743,15 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
             {form.roomDocId && (() => { const rm = activeRooms.find(r => r._docId === form.roomDocId); return rm?.amenities?.length ? <div style={{ fontSize:12, color:B.textLight, marginTop:4, fontFamily:f2 }}>Amenities: {rm.amenities.join(', ')}</div> : null; })()}
           </FF>
         ) : (
+          <>
           <FF label="Equipment" required>
             <select autoFocus style={{...inp, cursor:"pointer"}} value={form.itemDocId} onChange={e=>handleSelectItem(e.target.value)}>
               <option value="">Select an item...</option>
               {activeItems.map(i => <option key={i._docId} value={i._docId}>{i.description} ({i.itemId}) — {stockBadge(i).label}</option>)}
             </select>
           </FF>
+          {quantityField(formItem, form.quantity, v=>setForm(f=>({...f, quantity:v})), form.eventDate, form.returnDate)}
+          </>
         )}
         <div style={{ display:"flex", gap:14 }}>
           <div style={{ flex:1 }}><FF label="Event / Purpose" required><input style={inp} value={form.eventName} onChange={e=>setForm(f=>({...f, eventName:e.target.value}))} placeholder="e.g. Youth Lock-In"/></FF></div>
@@ -822,7 +832,8 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
             </div>
           )}
           {recurring && recurrenceEnd && recurrenceEnd > form.eventDate && (() => {
-            const count = generateRecurrenceDates(form.eventDate, recurrenceFreq, recurrenceEnd).length;
+            const count = seriesDates(form.eventDate, form.returnDate, recurrenceFreq, recurrenceEnd).length;
+            if (count < 2) return null; // refused on submit, with the reason
             return <div style={{ marginTop:8, paddingLeft:26, fontSize:13, color:B.teal, fontWeight:600 }}>→ {count} reservation{count!==1?"s":""} will be created</div>;
           })()}
         </div>
@@ -845,13 +856,14 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
       {/* ═══ DETAIL / ACTION MODAL ═══ */}
       <Modal open={!!showDetail} onClose={()=>setShowDetail(null)} title="Reservation Details" wide>
         {showDetail && (() => {
-          const r = showDetail;
+          const r = reservations.find(x => x._docId === showDetail._docId) || showDetail;
           return <>
             <div style={{ display:"flex", gap:20, flexWrap:"wrap", marginBottom:20 }}>
               <div style={{ flex:"1 1 220px" }}>
                 <div style={{ fontSize:12, fontWeight:600, color:B.textLight, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:3 }}>{r.resourceType === RESOURCE_TYPE.ROOM ? 'Space' : 'Equipment'}</div>
-                <div style={{ fontSize:16, fontWeight:600, color:B.navy }}>{r.resourceType === RESOURCE_TYPE.ROOM ? r.roomName : r.itemDesc}</div>
+                <div style={{ fontSize:16, fontWeight:600, color:B.navy }}>{resourceText(r)}</div>
                 {r.resourceType !== RESOURCE_TYPE.ROOM && <div style={{ fontSize:13, color:B.textLight, fontFamily:"monospace" }}>{r.itemId}</div>}
+                {r.checkedOutQty > 0 && r.checkedOutQty < reservedQty(r) && <div style={{ fontSize:13, color:B.textMid }}>{r.checkedOutQty} of {reservedQty(r)} were taken</div>}
               </div>
               <div style={{ flex:"1 1 220px" }}>
                 <div style={{ fontSize:12, fontWeight:600, color:B.textLight, textTransform:"uppercase", letterSpacing:.8, fontFamily:f1, marginBottom:3 }}>Status</div>
@@ -937,7 +949,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
                       <div style={{ display:"flex", flexDirection:"column", gap:6, marginBottom: canCoordinate ? 10 : 0 }}>
                         {held.map(h => (
                           <div key={h._docId} style={{ display:"flex", alignItems:"center", gap:10, fontSize:14, flexWrap:"wrap" }}>
-                            <button onClick={()=>setShowDetail(h)} style={{ background:"none", border:"none", padding:0, color:B.teal, cursor:"pointer", fontWeight:600, fontFamily:f2 }}>{h.itemDesc}</button>
+                            <button onClick={()=>setShowDetail(h)} style={{ background:"none", border:"none", padding:0, color:B.teal, cursor:"pointer", fontWeight:600, fontFamily:f2 }}>{resourceText(h)}</button>
                             <ResBadge status={h.status}/>
                           </div>
                         ))}
@@ -985,7 +997,7 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
                 <button onClick={()=>handleApprove(r)} disabled={saving} style={btnP}>Approve</button>
               </>}
               {r.status === RES_STATUS.APPROVED && r.resourceType !== RESOURCE_TYPE.ROOM && canApproveReservation(r) && (
-                <button onClick={()=>handleCheckOutFromRes(r)} disabled={saving} style={{ ...btnP, background:"#1A65C7" }}>Check Out Now</button>
+                <button onClick={()=>startCheckOutFromRes(r)} disabled={saving} style={{ ...btnP, background:"#1A65C7" }}>Check Out Now</button>
               )}
               {r.status === RES_STATUS.APPROVED && r.resourceType === RESOURCE_TYPE.ROOM && canApproveReservation(r) && (
                 <button onClick={async ()=>{
@@ -998,6 +1010,27 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
         })()}
       </Modal>
 
+      {/* ═══ CHECK OUT SEVERAL FROM A RESERVATION ═══ */}
+      <Modal open={!!takeRes} onClose={()=>setTakeRes(null)} title={`Check Out: ${takeRes?.itemDesc || ""}`}>
+        {takeRes && (() => {
+          const item = items.find(i => i._docId === takeRes.itemDocId);
+          const reserved = reservedQty(takeRes);
+          const free = item ? itemStock(item).free : 0;
+          const max = Math.min(free, reserved);
+          const qty = wholeUnits(takeQty);
+          const bad = !qty || qty > max;
+          return <>
+            <p style={{ fontSize:14, color:B.textMid, margin:"0 0 14px" }}><strong>{takeRes.requestedByName}</strong> reserved {reserved} for {takeRes.eventName}.{free < reserved ? ` Only ${free} ${free === 1 ? "is" : "are"} free right now.` : ""}</p>
+            <QtyField label="How many are going out?" value={takeQty} onChange={setTakeQty} max={max} hint={qty && qty < reserved ? `The other ${reserved - qty} will no longer be held.` : ""} />
+            {bad && <p role="alert" style={{ fontSize:12, color:B.red, fontWeight:600, margin:"0 0 10px" }}>{max ? `Enter a number from 1 to ${max}.` : "None are free right now."}</p>}
+            <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
+              <button onClick={()=>setTakeRes(null)} style={btnS}>Cancel</button>
+              <button onClick={()=>handleCheckOutFromRes(takeRes, qty)} disabled={saving || bad} style={{ ...btnP, opacity:saving || bad ? .5 : 1 }}>{saving ? "Processing..." : `Check Out ${qty || ""}`}</button>
+            </div>
+          </>;
+        })()}
+      </Modal>
+
       {/* ═══ RESERVE EQUIPMENT FOR EVENT (Phase 6) ═══ */}
       <Modal open={!!eqHoldRes} onClose={()=>setEqHoldRes(null)} title="Reserve equipment for this event">
         {eqHoldRes && (<>
@@ -1005,13 +1038,14 @@ export function ReservationsPage({ store, userProfile, userCanSeeHub }) {
             Hold a piece of equipment for <strong>{eqHoldRes.eventName}</strong> on {formatDate(eqHoldRes.eventDate)}{eqHoldRes.returnDate && eqHoldRes.returnDate !== eqHoldRes.eventDate ? ` – ${formatDate(eqHoldRes.returnDate)}` : ""}. It's linked to this booking and shows up here. ⭐ marks equipment kept in this space.
           </div>
           <FF label="Equipment" required>
-            <select autoFocus style={{...inp, cursor:"pointer"}} value={eqHoldItem} onChange={e=>{ setEqHoldItem(e.target.value); setEqHoldErr(""); }}>
+            <select autoFocus style={{...inp, cursor:"pointer"}} value={eqHoldItem} onChange={e=>{ setEqHoldItem(e.target.value); setEqHoldQty("1"); setEqHoldErr(""); }}>
               <option value="">Select equipment…</option>
               {itemsForRoomHold(eqHoldRes).map(({ i, match }) => (
                 <option key={i._docId} value={i._docId}>{i.description}{i.location ? ` — ${i.location}` : ""}{match ? " ⭐" : ""}</option>
               ))}
             </select>
           </FF>
+          {quantityField(activeItems.find(i => i._docId === eqHoldItem), eqHoldQty, v=>{ setEqHoldQty(v); setEqHoldErr(""); }, eqHoldRes.eventDate, eqHoldRes.returnDate)}
           {eqHoldErr && <div style={{ background:B.redPale, border:"1px solid #FECACA", borderRadius:10, padding:"10px 14px", marginBottom:12, fontSize:13, color:B.red }}>{eqHoldErr}</div>}
           <div style={{ display:"flex", gap:10, justifyContent:"flex-end" }}>
             <button onClick={()=>setEqHoldRes(null)} style={btnS}>Cancel</button>

@@ -479,6 +479,7 @@ export function HelpPage({ onBack }) {
 
             <Accordion title="Reserving a space or piece of equipment" defaultOpen>
               <P>In the Reservations Hub, click <strong>+ New Reservation</strong>, then pick <strong>📦 Equipment</strong> or <strong>🏛️ Space</strong> at the top of the form. Enter the event/purpose, ministry, and date(s). For recurring needs, turn on <strong>Repeat this reservation</strong> and choose a frequency and end date — the form shows a live count of how many will be created.</P>
+              <P>For <strong>equipment</strong> you have several of, enter <strong>how many</strong> you need. The form shows how many are free on your dates, counting other reservations and anything checked out. If there aren't enough, it says who has the rest. Something that is overdue, or has no due date, counts as out until it is returned or given a new due date.</P>
               <P>For a <strong>space</strong>, you can also record the <strong>expected attendance</strong> and a <strong>day-of contact</strong> name and phone. If the attendance is larger than the room's capacity, you'll get a gentle heads-up — it won't stop you, it just flags it so you can plan overflow seating or pick a bigger room.</P>
               <P>If the space has default <strong>setup/teardown</strong> time, it pre-fills automatically; use <strong>"Add setup/teardown time"</strong> to set or adjust it for just this booking. That buffer is held before and after your event when checking for conflicts.</P>
             </Accordion>
@@ -501,7 +502,7 @@ export function HelpPage({ onBack }) {
             </Accordion>
 
             <Accordion title="Approving and denying">
-              <P>Pending reservations show in the Reservations Hub. Admins and managers can approve or deny. For equipment, approving lets you check the item out; for a space, you can mark the booking complete when it's done. When email notifications are on, the requester is notified automatically of the decision.</P>
+              <P>Pending reservations show in the Reservations Hub. Admins and managers can approve or deny. For equipment, the count is checked again when you approve, and approving lets you check the item out. You can hand over fewer than were reserved; the rest are released. When the last one comes back, the reservation is marked Returned for you. For a space, you can mark the booking complete when it's done. When email notifications are on, the requester is notified automatically of the decision.</P>
             </Accordion>
 
             <Accordion title="Instant booking (auto-approve)">
@@ -645,8 +646,9 @@ export function HelpPage({ onBack }) {
               <P>A bundle is a saved collection of items you regularly check out together — e.g., "Sunday Worship Setup" with mics, stands, and a mixer.</P>
               <UL items={[
                 'Create a bundle by clicking + New Bundle and selecting items',
-                'Each item shows its current availability status in the bundle view',
-                'Bulk checkout a bundle — unavailable items are skipped with a warning',
+                'For an item you have several of, enter how many the bundle needs',
+                'Each item shows whether it is free, like "14 of 20 free"',
+                'Check out the whole bundle at once — if too few are free it takes what is there, and anything unavailable is skipped with a warning',
               ]} />
             </Accordion>
 

@@ -143,15 +143,15 @@ export function useSettingsLists({ churchId, userId, isAdmin, logActivity, handl
     }
   }, [churchId, userId, isAdmin, logActivity]);
 
-  // Items and supplies carry a copy of their Space's name. Runs on every save of a
+  // Items, supplies and reservations carry a copy of their Space's name. Runs on every save of a
   // Space, so saving again also repairs a copy that an earlier save left behind.
   const copySpaceName = useCallback(async (roomDocId, name) => {
     try {
-      await sweep(['items', 'supplies'], () => where('roomDocId', '==', roomDocId), r => (r.roomName === name ? null : { roomName: name }));
+      await sweep(['items', 'supplies', 'reservations'], () => where('roomDocId', '==', roomDocId), r => (r.roomName === name ? null : { roomName: name }));
       return true;
     } catch (err) {
       handleErr(err, { op: 'copySpaceName' });
-      setError('The space was saved, but some of its items still show the old name. Save it again to finish.');
+      setError('The space was saved, but some of its items or reservations still show the old name. Save it again to finish.');
       return false;
     }
   }, [churchId]);

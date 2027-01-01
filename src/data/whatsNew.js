@@ -5,6 +5,12 @@
 export const WHATS_NEW = [
   {
     date: '2026-12-31',
+    tag: 'New',
+    title: 'Reserve 20 chairs, not just "chairs"',
+    body: "Equipment reservations now ask how many you need and show how many are free on your dates. If there aren't enough, you'll see who has the rest. Hand over fewer than were reserved and the others are released; when the last one comes back, the reservation closes itself. Bundles can include several of an item, like 20 chairs and 4 tables, and take what's there if some are out. A repeating reservation now needs an end date, so it can't quietly book just one day.",
+  },
+  {
+    date: '2026-12-31',
     tag: 'Fixed',
     title: 'Inventory: retire the broken ones, and safer counts',
     body: "When some of an item are in repair, you can now retire those and leave the good ones alone. New supplies start as \"Not counted\" until you enter a number. If someone uses or restocks a supply while you're correcting its count, you'll be told instead of overwriting their change. And if something you picked for a group checkout is taken while you're filling in the form, the rest can still go out.",

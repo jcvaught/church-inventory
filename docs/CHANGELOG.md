@@ -6,6 +6,22 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-31 — Reservations and bundles by quantity (COH-020 Batch D)
+
+Equipment reservations carry `quantity` (missing = 1). `src/lib/equipmentBooking.js` counts, for each day, reserved (Pending, Approved) plus
+loaned units; the main form, repeating bookings, equipment held for a room booking and Approve all use it, and a refusal names who has the
+rest. A loan counts through its due date; overdue or undated ones count for every later day. Checkout writes the loan and the reservation in
+one transaction (fewer than reserved is allowed, the rest is released), and returning the last unit marks the reservation Returned.
+Approve, deny, cancel and complete go through `changeReservationStatus`, which refuses if the status moved; Approve also re-reads the
+item's bookings from the server. It ignores other **pending** requests: choosing between them is what approving is.
+**Repeat** needs an end date that gives at least two dates, a series is checked against its own earlier dates, and return dates no longer
+shift a day across a clock change. "Setup task created." shows only when it was. Renaming a Space updates its reservations. Quantity
+shows in the list, detail, calendar list, decision emails, CSV, Dashboard, Event Day and search (which now finds a reservation by event or item).
+**Bundles** store `qty` per item, show "14 of 20 free" and take what is there. Retrying after a partial failure skips what went out and keeps
+the same borrower and dates. Bundle saves that fail no longer say "updated". Web only, no rules change.
+Known: two approvals in the same second can both pass (checkout is the stop); units in repair are not counted for future dates; the Monday
+digest names a pending reservation's item without its quantity (needs a functions deploy).
+
 ## 2026-12-31 — Fixes from the Gemini reviews of COH-020 Batches B and C
 
 **Retire** asks which ones when some are in repair (`fromRepair` in `transitionItem`; Undo puts them back in repair, with the note), and its

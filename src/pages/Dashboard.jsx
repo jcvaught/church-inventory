@@ -3,6 +3,7 @@ import { B, f1, f2 } from '../components/brand/tokens.js';
 import { ITEM_STATUS } from '../utils/constants.js';
 import { computeAttention } from '../lib/attention.js';
 import { hasStatus, itemStock } from '../lib/itemStock.js';
+import { resourceText } from '../lib/equipmentBooking.js';
 import { Badge } from '../components/primitives/Badge.jsx';
 import { Stat } from '../components/primitives/Stat.jsx';
 import { MobileCtx, useBreakpoint } from '../hooks/useMobile.js';
@@ -139,7 +140,7 @@ export function Dashboard({ store, userProfile, canSeeJobHub, onShowLowStock }) 
           <h3 style={{ margin:"0 0 12px", fontSize:15, fontFamily:f1, fontWeight:700, color:"#7C5BA0" }}>Pending Reservations ({pendingRes.length})</h3>
           {pendingRes.map(r => (
             <div key={r._docId} style={{ padding:"8px 14px", borderRadius:8, background:B.white, marginBottom:6, fontSize:14 }}>
-              <span style={{ fontWeight:600 }}>{r.itemDesc}</span>
+              <span style={{ fontWeight:600 }}>{resourceText(r)}</span>
               <span style={{ color:B.textLight }}> — {r.requestedByName} for {r.purpose || r.eventName} ({r.eventDate})</span>
             </div>
           ))}

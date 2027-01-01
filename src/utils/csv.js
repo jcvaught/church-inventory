@@ -1,5 +1,6 @@
 import { localDateStr } from './date.js';
 import { itemStock } from '../lib/itemStock.js';
+import { reservedQty } from '../lib/equipmentBooking.js';
 
 /** One CSV cell. Text starting with = + - @ (or a tab/return) is a formula to a
  *  spreadsheet, so it gets a leading apostrophe and stays text. Numbers are left alone. */
@@ -95,13 +96,14 @@ export function exportShepherdPeopleCSV(people, { elderName, label } = {}) {
 }
 
 export function exportReservationsCSV(reservations) {
-  const header = 'resourceType,resource,itemId,eventName,eventDate,returnDate,purpose,ministry,status,requestedByName,approvedByName,notes';
+  const header = 'resourceType,resource,itemId,quantity,eventName,eventDate,returnDate,purpose,ministry,status,requestedByName,approvedByName,notes';
   const rows = reservations.map(r => {
     const isRoom = r.resourceType === 'room';
     const cells = [
       isRoom ? 'Space' : 'Equipment',
       isRoom ? (r.roomName || '') : (r.itemDesc || ''),
       isRoom ? '' : (r.itemId || ''),
+      isRoom ? '' : reservedQty(r),
       r.eventName || '', r.eventDate || '', r.returnDate || '',
       r.purpose || '', r.ministry || '', r.status || '',
       r.requestedByName || '', r.approvedByName || '', r.notes || '',
