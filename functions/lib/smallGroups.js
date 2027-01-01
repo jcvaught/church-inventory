@@ -82,7 +82,7 @@ async function geocode(addresses, fetchImpl = fetch) {
   const form = new FormData();
   form.append('benchmark', 'Public_AR_Current');
   form.append('addressFile', new Blob([csv], { type: 'text/csv' }), 'addresses.csv');
-  const res = await fetchImpl(CENSUS_BATCH, { method: 'POST', body: form });
+  const res = await fetchImpl(CENSUS_BATCH, { method: 'POST', body: form, signal: AbortSignal.timeout(120000) });
   if (!res.ok) throw new Error(`small-groups: geocoder returned ${res.status}`);
   for (const line of (await res.text()).split('\n')) {
     const f = parseCsvLine(line.trim());
@@ -169,15 +169,18 @@ async function loadSmallGroups({ all, groupType, excludeGroupIds, listId }) {
       memberships.push({ groupId: grp.id, personId, role: x.attributes.role });
     }
   }
+  const list = (await all('people/v2/lists?per_page=100')).data.find(x => x.id === listId);
+  if (!list) throw new Error('small-groups: the attendee list was not found');
   const attendeeIds = (await all(`people/v2/lists/${listId}/people?per_page=100`)).data.map(x => x.id);
   if (!groups.length || !memberships.length || !attendeeIds.length) throw new Error('small-groups: an empty source list, nothing published');
   // One pass over everyone gives every household's full membership.
   const p = await all('people/v2/people?per_page=100&include=addresses,households');
-  return assemble({
+  const snapshot = assemble({
     groups, memberships, attendeeIds, people: p.data,
     households: p.included.filter(x => x.type === 'Household'),
     addresses: p.included.filter(x => x.type === 'Address'),
   });
+  return { ...snapshot, listRefreshed: list.attributes?.refreshed_at || null };
 }
 
 // Adds lat/lng, or the reason a person is not on the map.

@@ -21,6 +21,16 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ## Active Tasks
 
+### COH-021 — Small Groups Hub with a map
+
+- Status: **Review**. Built on `claude/coh-021-small-groups-hub`; not merged, not deployed. The owner is to be checked with before it goes live.
+- Plan: `docs/SMALL-GROUPS-HUB-PLAN-2026-12-31.md`. Owner: Claude · Reviewer: Codex.
+- Verified: unit 348, rules 225, handlers 188; lint 0 errors; build. Real Planning Center data synced twice into the local emulator
+  (589 of 677 placed, 160 KB, 35 s then 20 s) and the app driven there as a listed manager (laptop and phone) and an unlisted admin,
+  including removal while the page was open.
+- Release order: functions and rules, then `scripts/setup-small-groups.cjs --apply`, first sync, then merge (web). Check the callable's invoker.
+- Concentration files: `functions/index.js` gets only two thin exports (they need its secrets and wrappers); `App.jsx` one hook call.
+
 ### COH-020 — Inventory quantities, spots, uncounted supplies, and FXCC's sheet import
 
 - Status: **In progress**. Batches A to D merged 2026-12-31 (receipts below). Next: Batch E (import preview), not started.

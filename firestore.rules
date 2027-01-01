@@ -409,6 +409,37 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ── Small Groups Hub (COH-021): where members and attendees live. FXCC
+    //    only, and only the people on config/smallGroupsAccess: no role and no
+    //    elder claim opens it. The server writes everything; the address cache,
+    //    access list and sync settings are never readable by a client. ────────
+    function isSmallGroupsUser(churchId) {
+      return request.auth != null
+        && churchId == '6cksNI9Uv8h0jXptdTESnXTXFgF3-church'
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string
+        && isMember(churchId)
+        && smallGroupsEmails(churchId) is list
+        && request.auth.token.email.lower() in smallGroupsEmails(churchId);
+    }
+    function smallGroupsEmails(churchId) {
+      return get(/databases/$(database)/documents/churches/$(churchId)/config/smallGroupsAccess).data.emails;
+    }
+    match /churches/{churchId}/smallGroups/{docId} {
+      // 'access' never exists: the app asks for it to learn whether it may read.
+      allow get: if docId in ['current', 'status', 'access'] && isSmallGroupsUser(churchId);
+      allow list, write: if false;
+    }
+    match /churches/{churchId}/smallGroupsGeocode/{docId} {
+      allow read, write: if false;
+    }
+    match /churches/{churchId}/config/smallGroupsAccess {
+      allow read, write: if false;
+    }
+    match /churches/{churchId}/config/smallGroupsSync {
+      allow read, write: if false;
+    }
+
     // ── Items — members read + update (checkout/return); admins+mgrs create/delete ──
     match /churches/{churchId}/items/{docId} {
       allow read:          if isMember(churchId);

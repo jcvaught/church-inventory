@@ -12,6 +12,7 @@ const { buildDigestSignals, isCounted, digestVisibleTasks, isDigestCacheUsable, 
 const { aiSummaryAllowed } = require('./lib/aiConsent');
 const { syncShepherdPeople, setPcoElderAssignment, buildElderDigest } = require('./lib/shepherd');
 const { resolveRoster, buildNormalizer, validateRoster, accessEmails } = require('./lib/roster');
+const { syncSmallGroups, canUseSmallGroups } = require('./lib/smallGroupsSync');
 const { archiveCutoffISO, evaluateArchiveCandidate } = require('./lib/archiveEligibility');
 const entitlement = require('./lib/entitlement');
 const { activityLaneBounds, mergeActivityLanes } = require('./lib/activity-lanes');
@@ -4353,6 +4354,44 @@ exports.refreshShepherdPeople = onCall(
   })
 );
 
+// ── Small Groups Hub (COH-021) ────────────────────────────────────────────
+// Publishes one map snapshot of Growth Groups and attendees from Planning
+// Center. Own access list (config/smallGroupsAccess): neither this nor the
+// Shepherd Hub's access opens the other. Logic: lib/smallGroupsSync.js.
+// 2:30am, so it does not share Planning Center's rate limit with the 2am sync.
+const smallGroupsArgs = (source) => ({
+  churchId: SHEPHERD_CHURCH_ID, appId: PCO_APP_ID.value(), secret: PCO_SECRET.value(), source,
+});
+
+exports.syncSmallGroups = onSchedule(
+  { schedule: '30 2 * * *', timeZone: 'America/Chicago', secrets: [PCO_APP_ID, PCO_SECRET], timeoutSeconds: 540, memory: '512MiB' },
+  async () => withScheduledRun('syncSmallGroups', async () => {
+    try {
+      return await syncSmallGroups(getFirestore(), FieldValue, smallGroupsArgs('scheduled'));
+    } catch (err) {
+      // A duplicate delivery finding the lock held is the guard working.
+      if (err?.code === 'small-groups/busy') return { skipped: 'busy' };
+      throw err;
+    }
+  })
+);
+
+exports.refreshSmallGroups = onCall(
+  { secrets: [PCO_APP_ID, PCO_SECRET], cors: true, timeoutSeconds: 300, memory: '512MiB' },
+  wrapCall('refreshSmallGroups', async (req) => {
+    if (!req.auth) throw new HttpsError('unauthenticated', 'Must be signed in.');
+    const db = getFirestore();
+    if (!(await canUseSmallGroups(db, SHEPHERD_CHURCH_ID, req.auth))) throw new HttpsError('permission-denied', 'Not authorized.');
+    try {
+      await syncSmallGroups(db, FieldValue, smallGroupsArgs('refresh'));
+      return { ok: true };
+    } catch (err) {
+      if (err?.code === 'small-groups/busy') throw new HttpsError('aborted', 'An update is already running. Try again in a few minutes.');
+      throw err;
+    }
+  })
+);
+
 // ── claimElderRole (Shepherd Hub P2 gate) ─────────────────────────────────
 // Self-correcting elder custom-claim grant/revoke. The client calls this on
 // sign-in (FXCC users only) and force-refreshes its ID token if the claim
@@ -4668,6 +4707,7 @@ const SCHEDULED_JOB_REGISTRY = [
   { name: 'generateRecurringTemplateTasks', cadence: 'daily',  maxRunMs:  10 * 60 * 1000 },
   { name: 'archiveCompletedTasks',         cadence: 'daily',  maxRunMs:  10 * 60 * 1000 },
   { name: 'syncShepherdPeople',            cadence: 'daily',  maxRunMs:  10 * 60 * 1000 },
+  { name: 'syncSmallGroups',               cadence: 'daily',  maxRunMs:  10 * 60 * 1000 },
 ];
 // Hourly gets a 2h grace beyond 1h; daily gets a 2h grace beyond 24h; weekly
 // gets a 24h grace beyond 7d (weekly retained for any future weekly job).

@@ -6,6 +6,12 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2026-12-31 — Small Groups Hub with a map (COH-021)
+
+A private FXCC hub: Growth Groups and attendees from Planning Center on one map, by group, in or out of a group, or inside a drawn circle,
+plus a list of people whose address needs fixing. Opened only by an access list; admins and elders do not see it. Synced nightly and on
+request. Nothing ranks or suggests matches (owner decision). Removing someone closes the page even if it is open.
+
 ## 2026-12-31 — Reservations and bundles by quantity (COH-020 Batch D)
 
 Equipment reservations carry `quantity` (missing = 1). `src/lib/equipmentBooking.js` counts, for each day, reserved (Pending, Approved) plus

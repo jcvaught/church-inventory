@@ -19,6 +19,7 @@ const PeopleAccessPage  = lazyWithRetry(() => import('./hubs/PeopleAccessPage.js
 // Tasks and Maintenance are one engine now (WorkBoard), selected by `type`.
 const WorkBoard         = lazyWithRetry(() => import('./hubs/WorkBoard.jsx').then(m => ({ default: m.WorkBoard })), 'WorkBoard');
 const JobsPage          = lazyWithRetry(() => import('./hubs/JobsPage.jsx').then(m => ({ default: m.JobsPage })), 'JobsPage');
+const SmallGroupsPage   = lazyWithRetry(() => import('./hubs/SmallGroupsPage.jsx').then(m => ({ default: m.SmallGroupsPage })), 'SmallGroupsPage');
 const ShepherdHubPage   = lazyWithRetry(() => import('./hubs/ShepherdHubPage.jsx').then(m => ({ default: m.ShepherdHubPage })), 'ShepherdHubPage');
 const WorkPage          = lazyWithRetry(() => import('./WorkPage.jsx').then(m => ({ default: m.WorkPage })), 'WorkPage');
 // Free/core hubs — Inventory (Items + Supplies) and Reservations. Were top-level
@@ -126,6 +127,20 @@ const HUB_DEFS = [
     color: '#1B2A4A',
     desc: "Elders' private view of the congregation from Planning Center — pastoral notes, care threads, and shepherding assignments.",
     special: true,
+    badge: 'Elders',
+    denied: 'This hub is for elders only.',
+  },
+  // COH-021. FXCC-only, and only the people on config/smallGroupsAccess: admins
+  // do not see it by role, so it must never go through userCanSeeHub.
+  {
+    key: 'small_groups',
+    label: 'Small Groups Hub',
+    icon: '🗺️',
+    color: '#9A4312',
+    desc: 'A private map of Growth Groups and the households near them, from Planning Center.',
+    special: true,
+    badge: 'Private',
+    denied: "You don't have access to this hub.",
   },
 ];
 
@@ -141,6 +156,7 @@ function HubContent({ hubKey, store, userProfile, jobsInitialView, isElder, user
   else if (hubKey === 'people_access') page = <PeopleAccessPage store={store} userProfile={userProfile} />;
   else if (hubKey === 'tasks') page = <WorkBoard store={store} userProfile={userProfile} type="task" />;
   else if (hubKey === 'jobs') page = <JobsPage store={store} userProfile={userProfile} initialView={jobsInitialView} />;
+  else if (hubKey === 'small_groups') page = <SmallGroupsPage userProfile={userProfile} />;
   else if (hubKey === 'shepherd') page = <ShepherdHubPage userProfile={userProfile} isElder={isElder} />;
   if (!page) return null;
   // key={hubKey} gives each hub a fresh boundary, so an error on one hub
@@ -152,7 +168,7 @@ function HubContent({ hubKey, store, userProfile, jobsInitialView, isElder, user
   );
 }
 
-export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLapsed, subscriptionLoading, userCanSeeHub, onGoToSettings, jobsInitialView, canSeeShepherd, isElder, scannedItemId, onScannedItemConsumed }) {
+export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLapsed, subscriptionLoading, userCanSeeHub, onGoToSettings, jobsInitialView, canSeeShepherd, canSeeSmallGroups, isElder, scannedItemId, onScannedItemConsumed }) {
   const isAdmin = userProfile?.role === 'admin';
   const isMobile = useContext(MobileCtx);
   const def = HUB_DEFS.find(h => h.key === hubKey);
@@ -202,6 +218,7 @@ export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLaps
     // Shepherd is special-cased: no subscription. Render directly,
     // gated on canSeeShepherd (elders + John; rules enforce the real boundary).
     if (def.special) {
+      const canSeeSpecial = hubKey === 'small_groups' ? canSeeSmallGroups : canSeeShepherd;
       return (
         <div>
           <div style={{ marginBottom: 20 }}>
@@ -210,9 +227,9 @@ export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLaps
               ← All Hubs
             </button>
           </div>
-          {canSeeShepherd
+          {canSeeSpecial
             ? <HubContent hubKey={hubKey} store={store} userProfile={userProfile} isElder={isElder} />
-            : <div style={{ textAlign: 'center', padding: '60px 20px', color: B.textLight, fontFamily: f2 }}>This hub is for elders only.</div>}
+            : <div style={{ textAlign: 'center', padding: '60px 20px', color: B.textLight, fontFamily: f2 }}>{def.denied}</div>}
         </div>
       );
     }
@@ -294,6 +311,7 @@ export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLaps
         {HUB_DEFS.filter(hub => {
           // Shepherd: only FXCC elders + John ever see the card.
           if (hub.key === 'shepherd') return canSeeShepherd;
+          if (hub.key === 'small_groups') return canSeeSmallGroups;
           // Volunteers (jobs-only) see only their hub — no inventory/upgrade cards.
           if (volunteerMode) return hub.key === 'jobs';
           // Core hubs (Inventory, Reservations) are always shown.
@@ -334,7 +352,7 @@ export function HubsPage({ store, userProfile, hubKey, onOpenHub, hasHub, isLaps
             >
               {/* Status badge */}
               <div style={{ position: 'absolute', top: 14, right: 14 }}>
-                <span style={{ padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: f1, background: hub.color + '18', color: hub.color }}>{isSpecial ? 'Elders' : 'Included'}</span>
+                <span style={{ padding: '3px 10px', borderRadius: 20, fontSize: 11, fontWeight: 700, fontFamily: f1, background: hub.color + '18', color: hub.color }}>{isSpecial ? hub.badge : 'Included'}</span>
               </div>
 
               <EmojiIcon emoji={hub.icon} decorative style={{ fontSize: 32, marginBottom: 12, display: 'block' }} />

@@ -1,6 +1,6 @@
 # Small Groups Hub with maps: build plan (2026-12-31)
 
-Status: **data module built; hub not built.** Requested by the owner 2026-12-31. Codex reviewed the plan
+Status: **built on a branch as COH-021; see `docs/AI-WORKBOARD.md` for release state.** Requested by the owner 2026-12-31. Codex reviewed the plan
 twice that day; both rounds of findings are folded in, the second not re-reviewed.
 This repo is public: never put group names (they are family names), people,
 addresses, Planning Center list names/IDs or sign-in emails in this file, in
@@ -196,3 +196,14 @@ Outreach tracking, participation trends, and an anonymous view for presentations
   publishes, keeping cached coordinates. A run that lost its lock cannot publish.
 - Checked in a real browser: clicking, filtering, drawing and touch.
 - Privacy page and in-app help updated if this changes what they say.
+
+## As built (differences from the plan above)
+
+- The client learns its access by reading `smallGroups/access`, not from a callable.
+- Addresses go to the Census batch service in the request body, so no request URL holds one.
+- Background map: USGS National Map (public data, no key or fee). Esri's, used in the
+  preview, appears to need a subscription.
+- No clustering: dots shrink when zoomed out, as in the December map.
+- No region filter: "Fit area" and zoom cover it.
+- Touch: a "Pick more than one group" checkbox, and results sit directly under the map.
+- Dots are not keyboard stops (there are hundreds); search reaches everyone.

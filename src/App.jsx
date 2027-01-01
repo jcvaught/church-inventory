@@ -30,6 +30,7 @@ import { TermsBody } from './components/legal/TermsBody.jsx';
 import { PrivacyBody } from './components/legal/PrivacyBody.jsx';
 import { RES_STATUS } from './utils/constants.js';
 import { useGlobalBanner } from './hooks/useGlobalBanner.js';
+import { useSmallGroupsAccess } from './hooks/useSmallGroupsAccess.js';
 import { GlobalBanner } from './components/GlobalBanner.jsx';
 import { LapsedBanner } from './components/primitives/LapsedBanner.jsx';
 import { Modal } from './components/primitives/Modal.jsx';
@@ -631,6 +632,8 @@ function AppShell({ authHook }) {
   const volunteerMode = isVolunteerOnly(userProfile);
   const canSeeShepherd = userProfile?.churchId === SHEPHERD_CHURCH_ID
     && (isElder || isOwnerEmail(userProfile?.email)) && !volunteerMode;
+  // COH-021: FXCC-only too, but by its own access list — not by role or elder.
+  const canSeeSmallGroups = useSmallGroupsAccess(userProfile?.churchId, user?.uid, userProfile?.churchId === SHEPHERD_CHURCH_ID);
   const [tab, setTab] = useState(() => {
     // Inventory/Supplies/Reservations are now hubs, not tabs (2026-06-23) — a
     // ?item= deep link and any pre-deploy lastTab pointing at one route to Hubs.
@@ -1028,6 +1031,7 @@ function AppShell({ authHook }) {
             onGoToSettings={() => setTab('settings')}
             jobsInitialView={jobsInitialView}
             canSeeShepherd={canSeeShepherd}
+            canSeeSmallGroups={canSeeSmallGroups}
             isElder={isElder}
             scannedItemId={scannedItemId}
             onScannedItemConsumed={() => setScannedItemId(null)}
