@@ -38,6 +38,7 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
   retry after a forced failure. Codex (`gpt-5.6-luna`, high) reported five: one fixed (borrower editable on a bundle retry); two not
   reachable or no such data; one intended (a future-dated loan holds its units now); one left (digest quantity, CHANGELOG). **Gemini review
   owed**: quota exhausted, resets about 2027-01-03. Handler and rules suites not run: no functions or rules changed.
+  Web `3ce77b0` confirmed live (build id and Batch D text in the served Reservations and Coordination files).
 - Plan: `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Owner: Claude · Reviewers: Codex, Gemini.
 - Scope: Items, Supplies, Reservations, Coordination, Dashboard, Insights, Accountability, Settings lists, `itemTransitions.js`, both `attention.js`.
   No rules change. The import writes production data and needs its own yes.
