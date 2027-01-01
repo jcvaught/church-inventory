@@ -23,11 +23,10 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ### COH-022 — Small Groups Hub: attendance and what changed
 
-- Status: **Built, not deployed** (branch `coh-022-groups-attendance`). Owner approved the scope 2027-01-01, including sorting by last came.
-- Plan: `docs/COH-022-SMALL-GROUPS-ATTENDANCE-PLAN-2027-01-01.md`. Owner: Claude · Reviewer: Codex (plan and code; findings fixed).
-- Verified: unit 356, rules 225, handlers 191, lint 0 errors, build. Driven in the local emulator with invented people (laptop and phone width),
-  including removal with the page open. **Not yet run on real Planning Center data**: check the first live sync's totals against the plan.
-- Release order: functions and rules, one sync, then merge (web).
+- Status: **Shipped 2027-01-01** (owner approved). Rules, `syncSmallGroups` and `refreshSmallGroups` deployed, one live sync, then the web.
+- Plan: `docs/COH-022-SMALL-GROUPS-ATTENDANCE-PLAN-2027-01-01.md`. Owner: Claude · Reviewer: Codex (plan, code twice; findings fixed).
+- Verified: unit 358, rules 225, handlers 191; emulator with invented people at laptop and phone width, including access removed with the page open.
+  The first live sync matched the Planning Center measurements in the plan. **Not checked:** a listed person opening the tabs on the live site.
 
 ### COH-021 — Small Groups Hub with a map
 

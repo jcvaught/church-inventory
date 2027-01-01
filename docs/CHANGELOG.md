@@ -6,6 +6,12 @@ Archive of completed phases, resolved checklist items, and fixed issues. Moved h
 
 
 
+## 2027-01-01 — Small Groups Hub: attendance and what changed (COH-022)
+
+Two new tabs beside the map. **Attendance**: meetings and who was marked present, by group and person, sortable, with people who came but
+are not on the roster now. **Changes**: who joined and left, leader, group and attendee-list changes since a date. Planning Center keeps no
+list of departures, so each sync is compared with the last, starting 2027-01-01; entries are kept 24 months. Facts only: no flags or scores.
+
 ## 2026-12-31 — Small Groups Hub with a map (COH-021)
 
 A private FXCC hub: Growth Groups and attendees from Planning Center on one map, by group, in or out of a group, or inside a drawn circle,
