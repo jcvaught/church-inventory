@@ -133,7 +133,8 @@ Dropped by the owner 2026-12-31. The map, group isolation and circle show who is
 ### 5. Map
 
 - Three views of one map: everyone, in groups, outside groups.
-- Group list with "mapped / total"; choosing a group isolates it among the people outside groups.
+- Group list with "mapped / total"; choosing a group shows only that group,
+  with a checkbox (off by default) to add the people outside groups.
 - A fixed color per group, stored by group ID, and its name on hover or tap. Orange only
   for people outside groups. Color is never the only way to identify a group.
 - First combine households with identical coordinates into one marker, split by color and
