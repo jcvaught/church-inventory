@@ -8,6 +8,8 @@ import { PersonLink, Row, Table, card, day, heading, muted } from './smallGroups
 const localDay = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
 
+const GROUP_CHANGE = { group_on: 'Started with', group_off: 'Ended with', group_empty: 'Now has no members; had' };
+
 function Section({ title, rows, columns, cells, none = 'None.' }) {
   return <>
     <h3 style={heading}>{title} ({rows.length})</h3>
@@ -38,7 +40,7 @@ export function SmallGroupsChanges({ churchId, data }) {
         <Section title="Joined a group" rows={c.joined} columns={[['Person'], ['Group'], ['Joined']]} cells={r => [who(r), r.groupName, day(r.at)]} />
         <Section title="Left a group" rows={c.left} columns={[['Person'], ['Group'], ['Noticed'], ['Had joined']]} cells={r => [who(r), r.groupName, day(r.at), r.joined ? day(r.joined) : '']} />
         <Section title="Leader changes" rows={c.leaders} columns={[['Person'], ['Group'], ['Change'], ['Noticed']]} cells={r => [who(r), r.groupName, r.type === 'leader_on' ? 'Now a leader' : 'No longer a leader', day(r.at)]} />
-        <Section title="Groups started or ended" rows={c.groups} columns={[['Group'], ['Change'], ['Noticed']]} cells={r => [r.groupName, `${r.type === 'group_on' ? 'Started' : 'Ended'} with ${people(r.count)}`, day(r.at)]} />
+        <Section title="Groups started or ended" rows={c.groups} columns={[['Group'], ['Change'], ['Noticed']]} cells={r => [r.groupName, `${GROUP_CHANGE[r.type]} ${people(r.count)}`, day(r.at)]} />
         <Section title="Added to the attendee list" rows={c.listOn} columns={[['Person'], ['Noticed']]} cells={r => [who(r), day(r.at)]} />
         <Section title="Dropped from the attendee list" rows={c.listOff} columns={[['Person'], ['Noticed']]} cells={r => [who(r), day(r.at)]} />
       </>}

@@ -34,11 +34,11 @@ Left out, not approved: follow-up list, leader check-ins, elder summary, new-peo
      stays (still trimmed to today's roster), and `status.attendance` is `false`, which the page says plainly.
 3. **Changes document**, `smallGroups/changes`: `{since, entries: [...]}`. In the publish transaction,
    the new snapshot is compared with the one it replaces. Entry types: `left`, `leader_on`,
-   `leader_off`, `list_on`, `list_off` (attendee list), `group_on`, `group_off`. Fields: `at`, `type`,
+   `leader_off`, `list_on`, `list_off` (attendee list), `group_on`, `group_off`, `group_empty`. Fields: `at`, `type`,
    person ID and name, group ID and name, `joined` for a departure, `count` for a group.
    - Joins are not logged: `joined` gives them for everyone now in a group, including before today, and
      a departure carries its join date, so someone who came and went is still on record.
-   - A group that starts or ends is one entry, not one per member.
+   - A group that starts or ends is one entry, not one per member. So is a roster that comes back empty, which could be a bad read.
    - First run with no earlier snapshot logs nothing. `since` is the earlier snapshot's time.
    - Entries older than 24 months are dropped (Claude's choice: names of people who left should not
      be kept forever).

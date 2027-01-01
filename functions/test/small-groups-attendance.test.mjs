@@ -51,6 +51,12 @@ test('each kind of change is found once, and an ended group is one entry', () =>
   assert.deepEqual(diffSnapshots(old, S(['g1'], []), 'T').map(e => e.type), ['left', 'list_off']);
 });
 
+test('a roster that comes back empty is one entry, not everyone leaving', () => {
+  const S = people => ({ groups: [{ id: 'g1', name: 'A' }], people });
+  const out = diffSnapshots(S([P('1', { g1: 'j' }), P('2', { g1: 'j' })]), S([P('1', {}), P('2', {})]), 'T');
+  assert.deepEqual(out.map(e => [e.type, e.count]), [['group_empty', 2]]);
+});
+
 test('changes since a date: joins from Planning Center, the rest from the log', () => {
   const c = changesSince(data, { entries: [{ at: D('12-02'), type: 'left', name: 'X' }, { at: D('05-01'), type: 'left', name: 'Y' }] }, D('10-01'));
   assert.deepEqual(c.joined.map(e => e.person), ['4', '2']);

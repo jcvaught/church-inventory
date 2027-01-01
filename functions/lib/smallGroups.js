@@ -239,12 +239,16 @@ function diffSnapshots(before, after, at) {
   const size = (s, id) => s.people.filter(p => p.groups.includes(id)).length;
   for (const [id, name] of has) if (!had.has(id)) out.push({ at, type: 'group_on', group: id, groupName: name, count: size(after, id) });
   for (const [id, name] of had) if (!has.has(id)) out.push({ at, type: 'group_off', group: id, groupName: name, count: size(before, id) });
+  // A whole roster gone at once is a group wound down or a bad read, not that
+  // many people leaving: one entry for the group.
+  const emptied = new Set([...has.keys()].filter(id => had.has(id) && size(before, id) > 1 && !size(after, id)));
+  for (const id of emptied) out.push({ at, type: 'group_empty', group: id, groupName: has.get(id), count: size(before, id) });
   const was = new Map(before.people.map(p => [p.id, p])), is = new Map(after.people.map(p => [p.id, p]));
   for (const id of new Set([...was.keys(), ...is.keys()])) {
     const a = was.get(id), b = is.get(id);
     const who = { at, person: id, name: (b && !b.missing ? b : a || b).name };
     for (const g of a?.groups || []) {
-      if (!has.has(g)) continue;
+      if (!has.has(g) || emptied.has(g)) continue;
       const where = { group: g, groupName: has.get(g) };
       if (!b?.groups.includes(g)) { out.push({ ...who, type: 'left', ...where, joined: a.joined?.[g] || null }); continue; }
       if (a.missing || b.missing) continue;

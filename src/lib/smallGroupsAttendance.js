@@ -65,6 +65,6 @@ export function changesSince(data, changes, from) {
   const of = (...types) => log.filter(e => types.includes(e.type)).sort(newest);
   return {
     joined: joined.sort(newest), left: of('left'), leaders: of('leader_on', 'leader_off'),
-    groups: of('group_on', 'group_off'), listOn: of('list_on'), listOff: of('list_off'),
+    groups: of('group_on', 'group_off', 'group_empty'), listOn: of('list_on'), listOff: of('list_off'),
   };
 }

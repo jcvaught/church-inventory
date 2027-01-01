@@ -13,7 +13,8 @@ export function SmallGroupsAttendance({ churchId, data, failedLast }) {
   const { loading, data: attendance, failed } = useSmallGroupsDoc(churchId, 'attendance');
   const [days, setDays] = useState('182');
   const [age, setAge] = useState('adult');
-  const [group, setGroup] = useState(null); // null: none chosen; '': everyone
+  const [picked, setGroup] = useState(null); // null: none chosen; '': everyone
+  const group = picked && !data.groups.some(g => g.id === picked) ? null : picked; // it ended while open
   const [sort, setSort] = useState(BY_NAME);
   const from = useMemo(() => daysAgo(Number(days)), [days]);
   const groups = useMemo(() => groupRows(data, attendance, from), [data, attendance, from]);
@@ -28,7 +29,7 @@ export function SmallGroupsAttendance({ churchId, data, failedLast }) {
   const chosen = groups.find(g => g.id === group);
   const meetings = chosen ? (attendance.groups?.[group] || []).filter(m => m.at >= from) : [];
   const select = { ...inp, minHeight: 42, padding: '8px 10px', width: 'auto' };
-  const lastCame = (r) => (r.last ? day(r.last) : r.counted ? 'Not in the last 12 months' : 'No recorded meetings since joining');
+  const lastCame = (r) => (r.last ? day(r.last) : r.counted ? (r.joined > attendance.since ? 'Not since joining' : 'Not in the last 12 months') : 'No recorded meetings since joining');
 
   return (
     <section style={card}>
