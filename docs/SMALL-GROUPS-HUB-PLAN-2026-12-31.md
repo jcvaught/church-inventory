@@ -1,6 +1,6 @@
 # Small Groups Hub with maps: build plan (2026-12-31)
 
-Status: **planned, not built.** Requested by the owner 2026-12-31. Codex reviewed the plan
+Status: **data module built; hub not built.** Requested by the owner 2026-12-31. Codex reviewed the plan
 twice that day; both rounds of findings are folded in, the second not re-reviewed.
 This repo is public: never put group names (they are family names), people,
 addresses, Planning Center list names/IDs or sign-in emails in this file, in
@@ -8,15 +8,9 @@ tests or in fixtures.
 
 ## What it is for
 
-Find households in no Growth Group and work out where they could belong:
-
-1. **For a group:** which unconnected households live close to its members?
-2. **For a household:** which groups are closest?
-3. **Between households:** which unconnected households live near each other, and
-   could start a group?
-
-The map supports those answers. Its look follows the combined color overlay made
-as a standalone map in December 2026.
+See on a map who is in each Growth Group, who is in none, and who lives near whom. The
+users decide who belongs where. Its look follows the combined color overlay made as a
+standalone map in December 2026.
 
 ## Owner decisions (2026-12-31)
 
@@ -26,13 +20,13 @@ as a standalone map in December 2026.
   committee group and the leaders group.
 - Coordinates come from the U.S. Census geocoder, as in the December maps.
 - No group capacity: it is not tracked.
-- The heat glow adds little. Finding nearby unconnected households, and matching
-  households to a close group, is the priority.
+- The heat glow adds little.
+- Nothing that decides anything: no matching, ranking or suggestions. Seeing the maps
+  comes first.
 - A list of records to fix is required.
 - Meeting places rotate among members' homes.
 
-Consequence of the last one (Claude's reading, not an owner quote): no
-meeting-place layer, and "nearest group" measures to where members live.
+Meeting places are therefore not on the map (Claude's reading, not an owner quote).
 
 ## Verified against live Planning Center data (read-only, 2026-12-31)
 
@@ -58,9 +52,8 @@ meeting-place layer, and "nearest group" measures to where members live.
   deciding whether anyone is enrolled. For counts, dots and distances they belong to one
   "home" household: the one where they are the primary contact, otherwise the lowest
   household ID. They are never counted twice.
-- A household's location is its primary contact's mapped address, otherwise that of its
-  first mapped adult by person ID, otherwise its first mapped child. Members at another
-  address keep their own dot; matching uses the household's location.
+- Each person is placed at their own address, or their household primary contact's if
+  they have none.
 - A person with no household ID is treated as a household of one, marked "unknown".
 - "Partially enrolled" looks at all household members, not only mapped ones.
 
@@ -133,40 +126,20 @@ automatic access. FXCC only.
   every 15 minutes, and clear on a denial. Test removal with the page already open.
  Phase 1 sets the list with a script; no management screen.
 
-### 4. Matching (the main feature)
+### 4. Matching: dropped
 
-Pure functions with unit tests, run in the browser on the snapshot.
-
-- **Unit:** the household, not the person. Show the number of adults and children.
-- **Candidates:** households with an attendee and no one enrolled. Partially enrolled
-  households are a separate list whose first suggestion is the group their family
-  member is already in.
-- **Distance to a group:** the median straight-line distance from the household to
-  that group's member *households*, because meetings rotate. Also show the closest
-  member household and how spread out the group is. Count each member household once.
-  Groups with fewer than 3 mapped households are marked "not enough addresses".
-- **For a group:** unconnected households sorted by distance, within an adjustable limit
-  (default 5 miles).
-- **For a household:** the 3 closest groups, with distance, size and number of children.
-  Groups with too few addresses are not ranked; they are listed below the 3 by name.
-- **Between households:** pick a household and see unconnected ones within an adjustable
-  radius (default 3 miles). Also list possible new-group areas: take the household with
-  the most unconnected households within the radius, list that set, remove it, and repeat
-  while a set has at least 4 households. Ties go to the lowest household ID.
-- **No hidden score.** Sort by distance and show the facts (children, membership, group
-  size); the users judge fit. Miles are labelled straight-line, not driving.
+Dropped by the owner 2026-12-31. The map, group isolation and circle show who is near whom.
 
 ### 5. Map
 
 - Three views of one map: everyone, in groups, outside groups.
-- Group list with "mapped / total"; choosing a group isolates it and opens its nearby
-  households. Choosing a household draws lines to its closest groups.
+- Group list with "mapped / total"; choosing a group isolates it among the people outside groups.
 - A fixed color per group, stored by group ID, and its name on hover or tap. Orange only
   for people outside groups. Color is never the only way to identify a group.
 - First combine households with identical coordinates into one marker, split by color and
   sized by people; selecting it lists each household separately. Then cluster those
   markers by screen distance when zoomed out. Clusters show a count, break apart on zoom,
-  and never merge household records. This is display only and does not affect matching.
+  and never merge household records.
 - Opens on Northern Virginia / DC; distant households do not change the zoom.
 - Draw a circle: counts and the household list inside it.
 - Search by person or household. Panel: members, groups, status, Planning Center link.
@@ -195,9 +168,11 @@ on a geocoder outage are shown apart from it.
 
 ## Build order
 
-1. Sync, geocoding, access rules and their tests; compare counts with December.
-2. Matching functions with tests, the list to fix, and simple tables. Useful already.
-3. The map, circle, search and filters.
+1. Data module `functions/lib/smallGroups.js` and its tests: done 2026-12-31. A private
+   local map using live data (gitignored, not deployed) is with the owner for feedback.
+   It matches December: 589 people mapped, against 593.
+2. Nightly sync, geocode cache, access rules and their tests.
+3. The map page in the app, and the list to fix.
 4. Browser check, Codex review of the code, then release.
 
 ## Later, if wanted
@@ -213,8 +188,8 @@ Outreach tracking, participation trends, and an anonymous view for presentations
   cannot read the data, and that this access does not open the Shepherd Hub. They also
   cover client reads and writes of the geocode cache, access list and sync settings,
   other documents beside the snapshot, and another church's paths.
-- Matching tests cover: two households at one address, a person in two households, a
-  person in two groups, a partly enrolled household, and a group with few addresses.
+- Tests cover: two households at one address, a person in two households, a person in
+  two groups, and a partly enrolled household.
 - A failed fetch and an empty list leave the last good data. A geocoder outage still
   publishes, keeping cached coordinates. A run that lost its lock cannot publish.
 - Checked in a real browser: clicking, filtering, drawing and touch.
