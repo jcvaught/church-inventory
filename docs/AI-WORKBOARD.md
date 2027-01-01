@@ -32,7 +32,7 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
   the same units at once. Codex (`gpt-5.6-luna`, high; `gpt-5.6-terra` is no longer on the account) found six: four fixed; one was wrong
   (a failed log write does not fail the save); one accepted (a tab from before the deploy can retire an item that has loans).
   Web `d3492f8` confirmed live in a browser; the three digest functions deployed after it (callable probe 401 JSON). Their first scheduled
-  run on this code had not happened when this was written. Gemini reviewed 2026-12-31: nine fixes across B and C, web only (CHANGELOG).
+  run on this code had not happened when this was written. Gemini reviewed 2026-12-31: nine fixes across B and C, web only (CHANGELOG); `c877182` confirmed live, Codex reviewed.
 - Plan: `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Owner: Claude · Reviewers: Codex, Gemini.
 - Scope: Items, Supplies, Reservations, Coordination, Dashboard, Insights, Accountability, Settings lists, `itemTransitions.js`, both `attention.js`.
   No rules change. The import writes production data and needs its own yes.
