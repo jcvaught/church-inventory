@@ -1,6 +1,6 @@
 # Small Groups Hub with maps: build plan (2026-12-31)
 
-Status: **built on a branch as COH-021; see `docs/AI-WORKBOARD.md` for release state.** Requested by the owner 2026-12-31. Codex reviewed the plan
+Status: **live 2026-12-31 as COH-021; see `docs/AI-WORKBOARD.md`.** Requested by the owner 2026-12-31. Codex reviewed the plan
 twice that day; both rounds of findings are folded in, the second not re-reviewed.
 This repo is public: never put group names (they are family names), people,
 addresses, Planning Center list names/IDs or sign-in emails in this file, in

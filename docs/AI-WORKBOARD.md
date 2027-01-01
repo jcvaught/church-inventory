@@ -23,7 +23,9 @@ replace `docs/backlog.md`, which remains the canonical product backlog.
 
 ### COH-021 — Small Groups Hub with a map
 
-- Status: **Review**. Built on `claude/coh-021-small-groups-hub`; not merged, not deployed. The owner is to be checked with before it goes live.
+- Status: **Live 2026-12-31** (owner approved). Rules, `syncSmallGroups`, `refreshSmallGroups` and the web page deployed; access list set for two people.
+- Live checks: first sync on the deployed function ok (677 people, 589 placed, 15 groups); unsigned call 401; signed-out reads refused; new build
+  served with map images allowed. **Not yet checked:** a listed person opening it on the live site, and the first nightly run.
 - Plan: `docs/SMALL-GROUPS-HUB-PLAN-2026-12-31.md`. Owner: Claude · Reviewer: Codex.
 - Verified: unit 348, rules 225, handlers 188; lint 0 errors; build. Real Planning Center data synced twice into the local emulator
   (589 of 677 placed, 160 KB, 35 s then 20 s) and the app driven there as a listed manager (laptop and phone) and an unlisted admin,
