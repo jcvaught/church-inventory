@@ -207,3 +207,8 @@ Outreach tracking, participation trends, and an anonymous view for presentations
 - No region filter: "Fit area" and zoom cover it.
 - Touch: a "Pick more than one group" checkbox, and results sit directly under the map.
 - Dots are not keyboard stops (there are hundreds); search reaches everyone.
+- Household members on neither list are not stored or shown (Claude's choice, to hold less
+  data). They still count toward "someone in the household is in a group".
+
+Codex reviewed the code 2026-12-31 (`gpt-5.6-luna`, high): no access or privacy defect. It
+raised the omission above and that the setup script prints the emails it is given; both kept.
