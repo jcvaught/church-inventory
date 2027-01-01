@@ -25,20 +25,20 @@ beforeEach(async () => {
   await seed(P('config/smallGroupsAccess'), { emails: ['listed@x.test', 'gone@x.test', 'moved@x.test'] });
   await seed(P('config/smallGroupsAccess', OTHER), { emails: ['moved@x.test'] });
   await seed(P('config/shepherdAccess'), { emails: ['elder@x.test'] });
-  for (const d of ['smallGroups/current', 'smallGroups/status', 'smallGroups/extra', 'smallGroupsGeocode/a', 'config/smallGroupsSync', 'shepherdPeople/p1']) await seed(P(d), { x: 1 });
+  for (const d of ['smallGroups/current', 'smallGroups/attendance', 'smallGroups/changes', 'smallGroups/status', 'smallGroups/extra', 'smallGroupsGeocode/a', 'config/smallGroupsSync', 'shepherdPeople/p1']) await seed(P(d), { x: 1 });
   await seed(P('smallGroups/current', OTHER), { x: 1 });
 });
 
 test('someone on the list reads the snapshot and status, in any letter case', async () => {
   await assertSucceeds(read(as('listed'), P('smallGroups/current')));
-  await assertSucceeds(read(as('listed'), P('smallGroups/status')));
+  for (const d of ['status', 'attendance', 'changes']) await assertSucceeds(read(as('listed'), P(`smallGroups/${d}`)));
   await assertSucceeds(read(as('listed'), P('smallGroups/access')));
   await assertSucceeds(read(as('listed', { email: 'Listed@X.test' }), P('smallGroups/current')));
 });
 
 test('no one else reads it: admin, elder, deactivated, other church, unverified, signed out', async () => {
   const others = [as('admin'), as('elder', { elder: true }), as('gone'), as('moved'), as('listed', { email_verified: false }), env.unauthenticatedContext().firestore()];
-  for (const db of others) for (const d of ['current', 'status', 'access']) await assertFails(read(db, P(`smallGroups/${d}`)));
+  for (const db of others) for (const d of ['current', 'attendance', 'changes', 'status', 'access']) await assertFails(read(db, P(`smallGroups/${d}`)));
 });
 
 test('an access list in another church opens nothing', async () => {
@@ -59,7 +59,7 @@ test('server-only documents, listing and every write are denied, even to someone
   for (const d of ['smallGroups/extra', 'smallGroupsGeocode/a', 'config/smallGroupsAccess', 'config/smallGroupsSync']) await assertFails(read(db, P(d)));
   for (const c of ['smallGroups', 'smallGroupsGeocode']) await assertFails(getDocs(collection(db, P(c))));
   for (const who of [db, as('admin')]) {
-    for (const d of ['smallGroups/current', 'smallGroups/status', 'smallGroupsGeocode/a', 'config/smallGroupsAccess', 'config/smallGroupsSync']) {
+    for (const d of ['smallGroups/current', 'smallGroups/attendance', 'smallGroups/changes', 'smallGroups/status', 'smallGroupsGeocode/a', 'config/smallGroupsAccess', 'config/smallGroupsSync']) {
       await assertFails(setDoc(doc(who, P(d)), { emails: ['admin@x.test'] }));
     }
   }

@@ -15,24 +15,14 @@ import { B, f1, f2, inp } from '../../components/brand/tokens.js';
 import {
   NO_FILTERS, OUTSIDE, groupColor, isMapped, householdKey, matches, pickGroup, atSameSpot, slices, byHousehold, summarize, overview,
 } from '../../lib/smallGroupsMap.js';
+import { Btn, card, heading, muted, pcoLink } from './smallGroupsParts.jsx';
+import { SmallGroupsAttendance } from './SmallGroupsAttendance.jsx';
+import { SmallGroupsChanges } from './SmallGroupsChanges.jsx';
 
 const HOME_AREA = [[38.55, -77.85], [39.13, -76.95]];
 const MILE = 1609.344;
-const pcoLink = (id) => `https://people.planningcenteronline.com/people/AC${id}`;
 const srOnly = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' };
-const card = { background: B.white, border: `1px solid ${B.sand}`, borderRadius: 14, padding: 14 };
-const muted = { color: B.textLight, fontSize: 13, fontFamily: f2, margin: 0 };
-const heading = { fontFamily: f1, fontSize: 15, fontWeight: 700, color: B.navy, margin: '16px 0 6px' };
 const people = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
-
-function Btn({ on, children, ...rest }) {
-  return (
-    <button type="button" aria-pressed={on} {...rest} style={{
-      minHeight: 40, padding: '8px 13px', borderRadius: 10, cursor: 'pointer', fontFamily: f1, fontSize: 13, fontWeight: 600,
-      border: `1px solid ${on ? B.navy : B.sand}`, background: on ? B.navy : B.white, color: on ? B.white : B.textDark,
-    }}>{children}</button>
-  );
-}
 
 function dotIcon(parts, radius, label) {
   const size = radius * 2 + 4, m = size / 2;
@@ -172,6 +162,7 @@ function GroupMap({ data, shown, filters, onSelect, drawing, onDrawn, circle, fo
 export function SmallGroupsPage({ userProfile }) {
   const isMobile = useContext(MobileCtx);
   const churchId = userProfile.churchId;
+  const [tab, setTab] = useState('map');
   const [data, setData] = useState(null);
   const [status, setStatus] = useState(null);
   const [problem, setProblem] = useState('');
@@ -273,7 +264,14 @@ export function SmallGroupsPage({ userProfile }) {
       {status?.ok === false && <p role="status" style={{ ...card, padding: 10, marginBottom: 10, background: B.goldLight }}>The last update from Planning Center didn&apos;t finish. This is the last good data.</p>}
       {stale && <p role="status" style={{ ...card, padding: 10, marginBottom: 10, background: B.goldLight }}>The attendee list in Planning Center was last refreshed {refreshed.toLocaleDateString()}. Anyone added since then is missing here.</p>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'minmax(0,1fr) 320px', gap: 14, alignItems: 'start' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        {[['map', 'Map'], ['attendance', 'Attendance'], ['changes', 'Changes']].map(([v, label]) => <Btn key={v} on={tab === v} onClick={() => setTab(v)}>{label}</Btn>)}
+      </div>
+      {tab === 'attendance' && <SmallGroupsAttendance churchId={churchId} data={data} failedLast={status?.attendance === false} />}
+      {tab === 'changes' && <SmallGroupsChanges churchId={churchId} data={data} />}
+
+      {/* The map stays mounted so its filters and position survive a visit to another tab. */}
+      <div style={{ display: tab === 'map' ? 'grid' : 'none', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'minmax(0,1fr) 320px', gap: 14, alignItems: 'start' }}>
         <section style={card}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
             {[['all', 'Everyone'], ['in', 'In groups'], ['out', 'Not in a group']].map(([v, label]) => (
@@ -288,7 +286,7 @@ export function SmallGroupsPage({ userProfile }) {
             {people(now.total)} on the map: {now.inGroup} in {picked.length === 1 ? groupName(picked[0]) : picked.length ? `${picked.length} selected groups` : 'groups'}
             {(!picked.length || filters.near) && `, ${now.outside} not in a group`}
           </p>
-          <GroupMap data={data} shown={shown} filters={filters} onSelect={setPanel} drawing={drawing} hidden={fixing} isMobile={isMobile}
+          <GroupMap data={data} shown={shown} filters={filters} onSelect={setPanel} drawing={drawing} hidden={fixing || tab !== 'map'} isMobile={isMobile}
             onDrawn={c => { setCircle(c); setDrawing(false); }} circle={circle} focus={focus} />
           {isMobile && !fixing && details}
           {fixing && (

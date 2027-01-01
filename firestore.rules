@@ -427,7 +427,7 @@ service cloud.firestore {
     }
     match /churches/{churchId}/smallGroups/{docId} {
       // 'access' never exists: the app asks for it to learn whether it may read.
-      allow get: if docId in ['current', 'status', 'access'] && isSmallGroupsUser(churchId);
+      allow get: if docId in ['current', 'attendance', 'changes', 'status', 'access'] && isSmallGroupsUser(churchId);
       allow list, write: if false;
     }
     match /churches/{churchId}/smallGroupsGeocode/{docId} {

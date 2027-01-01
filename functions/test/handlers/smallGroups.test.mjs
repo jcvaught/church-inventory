@@ -14,10 +14,11 @@ before(async () => { funcs = await loadFunctions(); });
 const addr = n => ({ street_line_1: `${n} Oak St`, city: 'Testville', state: 'VA', zip: '00001' });
 const data = (n = 4) => ({
   groups: [{ id: '7', name: 'A' }], listRefreshed: null,
-  people: Array.from({ length: n }, (_, i) => ({ id: String(i), name: `P${i}`, groups: i < n / 2 ? ['7'] : [], attendee: true, address: addr(i + 1) })),
+  people: Array.from({ length: n }, (_, i) => ({ id: String(i), name: `P${i}`, groups: i < n / 2 ? ['7'] : [], leads: [], attendee: true, address: addr(i + 1) })),
 });
+const meetings = (present = ['0', '1']) => ({ since: 's', groups: { 7: [{ id: 'm', at: '2026-12-01T00:00:00Z', total: 2, present }] } });
 const found = async rows => new Map(rows.map(a => [a.key, { lat: 38, lng: -77 }]));
-const run = (over = {}) => syncSmallGroups(db(), FieldValue, { churchId: C, appId: 'a', secret: 'b', source: 'test', load: async () => data(), lookup: found, ...over });
+const run = (over = {}) => syncSmallGroups(db(), FieldValue, { churchId: C, appId: 'a', secret: 'b', source: 'test', load: async () => data(), attend: async () => meetings(), lookup: found, ...over });
 const get = async s => (await db().doc(P(s)).get()).data();
 
 beforeEach(async () => {
@@ -35,6 +36,39 @@ test('publishes one snapshot, frees the lock, and stores no street address', asy
   const cache = (await db().collection(P('smallGroupsGeocode')).get()).docs;
   assert.equal(cache.length, 4);
   assert.ok(!/oak/i.test(JSON.stringify([cur, r, cache.map(d => [d.id, d.data()])])));
+});
+
+test('attendance failing does not hold up the map; the last good one stays, without anyone who left', async () => {
+  await run();
+  const r = await run({ attend: async () => { throw new Error('small-groups: Planning Center returned 500'); }, load: async () => { const d = data(); d.people[1].groups = []; return d; } });
+  assert.equal(r.attendance, false);
+  assert.equal((await get('smallGroups/status')).attendance, false);
+  assert.equal((await get('smallGroups/status')).ok, true);
+  assert.deepEqual((await get('smallGroups/attendance')).groups[7][0].present, ['0']);
+  await run();
+  assert.equal((await get('smallGroups/status')).attendance, true);
+});
+
+test('only Update now reuses stored meetings', async () => {
+  await run();
+  const seen = [];
+  const attend = async a => { seen.push(!!a.previous); return meetings(); };
+  await run({ attend, source: 'scheduled' });
+  await run({ attend, source: 'refresh' });
+  assert.deepEqual(seen, [false, true]);
+});
+
+test('changes: nothing on the first run, then who left; a refused run adds nothing; two years are kept', async () => {
+  await run({ load: async () => data(10), now: Date.parse('2024-01-01') });
+  assert.deepEqual(await get('smallGroups/changes'), { since: '2024-01-01T00:00:00.000Z', entries: [] });
+  const gone = async () => { const d = data(10); d.people[0].groups = []; return d; };
+  await run({ load: gone, now: Date.parse('2024-02-01') });
+  const first = await get('smallGroups/changes');
+  assert.deepEqual(first.entries.map(e => [e.type, e.person, e.at]), [['left', '0', '2024-02-01T00:00:00.000Z']]);
+  await assert.rejects(run({ load: async () => data(4) }));
+  assert.deepEqual(await get('smallGroups/changes'), first);
+  await run({ load: gone, now: Date.parse('2026-03-01') });
+  assert.deepEqual((await get('smallGroups/changes')).entries, []);
 });
 
 test('a failed read, an empty read and a big drop all keep the last good snapshot', async () => {

@@ -2,19 +2,24 @@
 // publishes one map snapshot. Plan: docs/SMALL-GROUPS-HUB-PLAN-2026-12-31.md.
 //
 // churches/{id}/smallGroups/current      the snapshot the page reads
+// churches/{id}/smallGroups/attendance   a year of meetings and who was marked present
+// churches/{id}/smallGroups/changes      who left, leader and list changes, by sync
 // churches/{id}/smallGroups/status       last attempt, for the page
 // churches/{id}/smallGroupsGeocode/{h}   address lookups, server only
 // churches/{id}/config/smallGroupsAccess {emails: []}, server only
 // churches/{id}/config/smallGroupsSync   settings and lock, server only
 const { createHash, randomUUID } = require('node:crypto');
-const { makeClient, loadSmallGroups, placePeople, geocode } = require('./smallGroups');
+const { makeClient, loadSmallGroups, placePeople, geocode, loadAttendance, trimAttendance, diffSnapshots } = require('./smallGroups');
 
 const LOCK_MS = 10 * 60 * 1000;
 const RETRY_MISS_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_BYTES = 800 * 1024;
+const KEEP_CHANGES_MS = 730 * 24 * 60 * 60 * 1000;
 
 const paths = (churchId) => ({
   current: `churches/${churchId}/smallGroups/current`,
+  attendance: `churches/${churchId}/smallGroups/attendance`,
+  changes: `churches/${churchId}/smallGroups/changes`,
   status: `churches/${churchId}/smallGroups/status`,
   cache: `churches/${churchId}/smallGroupsGeocode`,
   access: `churches/${churchId}/config/smallGroupsAccess`,
@@ -80,6 +85,8 @@ function assignColors(previous, groups) {
   return groups.map(g => ({ ...g, color: out.get(g.id) }));
 }
 
+const tooLarge = doc => Buffer.byteLength(JSON.stringify(doc)) > MAX_BYTES;
+
 const totals = s => ({
   groups: s.groups.length,
   enrollments: s.people.reduce((n, p) => n + p.groups.length, 0),
@@ -102,7 +109,7 @@ class BusyError extends Error {
   }
 }
 
-async function syncSmallGroups(db, FieldValue, { churchId, appId, secret, source, now = Date.now(), load = loadSmallGroups, lookup }) {
+async function syncSmallGroups(db, FieldValue, { churchId, appId, secret, source, now = Date.now(), load = loadSmallGroups, attend = loadAttendance, lookup }) {
   const p = paths(churchId), runId = randomUUID();
   const syncRef = db.doc(p.sync);
   const settings = await db.runTransaction(async tx => {
@@ -113,8 +120,9 @@ async function syncSmallGroups(db, FieldValue, { churchId, appId, secret, source
     return d;
   });
   try {
+    const all = makeClient(appId, secret);
     const loaded = await load({
-      all: makeClient(appId, secret),
+      all,
       groupType: settings.groupType, excludeGroupIds: settings.excludeGroupIds, listId: settings.listId,
     });
     let outage = false;
@@ -124,20 +132,41 @@ async function syncSmallGroups(db, FieldValue, { churchId, appId, secret, source
       return r.result;
     });
     const counts = totals(placed);
+    // Attendance must not hold up the map: if it fails, the last good one stays.
+    let attendance = null;
+    try {
+      const old = source === 'refresh' ? (await db.doc(p.attendance).get()).data() : null;
+      attendance = await attend({ all, groups: placed.groups, people: placed.people, previous: old?.groups, now });
+      if (tooLarge(attendance)) throw new Error('small-groups: attendance too large');
+    } catch (err) {
+      attendance = null;
+      console.warn('small-groups: attendance not updated:', err.message); // a status code, never a name
+    }
     await db.runTransaction(async tx => {
       const lock = await tx.get(syncRef);
       const prevSnap = await tx.get(db.doc(p.current));
+      const log = (await tx.get(db.doc(p.changes))).data();
+      const oldAttendance = (await tx.get(db.doc(p.attendance))).data();
       if (lock.get('runId') !== runId) throw new BusyError();
       const previous = prevSnap.exists ? prevSnap.data() : null;
       const no = refusal(previous?.counts, counts);
       if (no) throw new Error(`small-groups: not published, ${no}`);
       const doc = { groups: assignColors(previous?.groups, placed.groups), people: placed.people, counts, listRefreshed: placed.listRefreshed || null };
-      if (Buffer.byteLength(JSON.stringify(doc)) > MAX_BYTES) throw new Error('small-groups: not published, snapshot too large');
+      if (tooLarge(doc)) throw new Error('small-groups: not published, snapshot too large');
       tx.set(db.doc(p.current), { ...doc, updatedAt: FieldValue.serverTimestamp() });
-      tx.set(db.doc(p.status), { ok: true, source, outage, at: FieldValue.serverTimestamp() });
+      const at = new Date(now).toISOString(), keep = new Date(now - KEEP_CHANGES_MS).toISOString();
+      const changes = {
+        since: log?.since || previous?.updatedAt?.toDate().toISOString() || at,
+        entries: [...(log?.entries || []).filter(e => e.at >= keep), ...(previous ? diffSnapshots(previous, doc, at) : [])],
+      };
+      while (tooLarge(changes)) changes.entries.splice(0, 100);
+      tx.set(db.doc(p.changes), changes);
+      if (attendance) tx.set(db.doc(p.attendance), { ...attendance, updatedAt: FieldValue.serverTimestamp() });
+      else if (oldAttendance) tx.update(db.doc(p.attendance), { groups: trimAttendance(oldAttendance.groups, doc.people) });
+      tx.set(db.doc(p.status), { ok: true, source, outage, attendance: !!attendance, at: FieldValue.serverTimestamp() });
       tx.update(syncRef, { runId: null, lockedAt: 0 });
     });
-    return { ...counts, people: placed.people.length, mapped: placed.people.filter(x => x.lat !== undefined).length, outage };
+    return { ...counts, people: placed.people.length, mapped: placed.people.filter(x => x.lat !== undefined).length, outage, attendance: !!attendance };
   } catch (err) {
     // Release only our own lock, and tell the page the last try failed.
     await db.runTransaction(async tx => {

@@ -105,8 +105,10 @@ function assemble({ groups, memberships, attendeeIds, people, households, addres
   const groupsOf = new Map();
   for (const m of memberships) {
     if (!groupsOf.has(m.personId)) groupsOf.set(m.personId, new Map());
-    groupsOf.get(m.personId).set(m.groupId, m.role);
+    groupsOf.get(m.personId).set(m.groupId, m);
   }
+  const joinedOf = id => (groupsOf.has(id)
+    ? { joined: Object.fromEntries([...groupsOf.get(id)].filter(([, m]) => m.joinedAt).map(([g, m]) => [g, m.joinedAt])) } : {});
   const byId = new Map(people.map(p => [p.id, p]));
   const primaryContact = new Map(households.map(h => [h.id, h.attributes?.primary_contact_id]));
   const householdName = new Map(households.map(h => [h.id, h.attributes?.name]));
@@ -131,7 +133,7 @@ function assemble({ groups, memberships, attendeeIds, people, households, addres
   const out = [];
   for (const id of new Set([...attendee, ...groupsOf.keys()])) {
     const p = byId.get(id);
-    if (!p) { out.push({ id, name: 'Unknown record', missing: true, groups: [...(groupsOf.get(id)?.keys() || [])], attendee: attendee.has(id) }); continue; }
+    if (!p) { out.push({ id, name: 'Unknown record', missing: true, groups: [...(groupsOf.get(id)?.keys() || [])], attendee: attendee.has(id), ...joinedOf(id) }); continue; }
     const hh = homeOf(p);
     const allHouseholds = rel(p, 'households');
     const enrolled = groupsOf.has(id);
@@ -144,7 +146,8 @@ function assemble({ groups, memberships, attendeeIds, people, households, addres
       membership: p.attributes.membership || 'Not set',
       attendee: attendee.has(id),
       groups: [...(groupsOf.get(id)?.keys() || [])],
-      leads: [...(groupsOf.get(id) || [])].filter(([, role]) => role === 'leader').map(([g]) => g),
+      leads: [...(groupsOf.get(id) || [])].filter(([, m]) => m.role === 'leader').map(([g]) => g),
+      ...joinedOf(id),
       household: hh, householdName: householdName.get(hh) || p.attributes.name,
       status: enrolled ? 'enrolled' : !hh ? 'unknown' : someoneEnrolled ? 'partly' : 'none',
       address: own || (contact ? ownAddress(contact) : null),
@@ -166,7 +169,7 @@ async function loadSmallGroups({ all, groupType, excludeGroupIds, listId }) {
     for (const x of m.data) {
       const personId = x.relationships?.person?.data?.id;
       if (!personId) throw new Error('small-groups: a membership has no person');
-      memberships.push({ groupId: grp.id, personId, role: x.attributes.role });
+      memberships.push({ groupId: grp.id, personId, role: x.attributes.role, joinedAt: x.attributes.joined_at || null });
     }
   }
   const list = (await all('people/v2/lists?per_page=100')).data.find(x => x.id === listId);
@@ -183,6 +186,76 @@ async function loadSmallGroups({ all, groupType, excludeGroupIds, listId }) {
   return { ...snapshot, listRefreshed: list.attributes?.refreshed_at || null };
 }
 
+// ── Attendance (COH-022) ─────────────────────────────────────────────────────
+const DAY = 24 * 60 * 60 * 1000;
+const ATTENDANCE_DAYS = 365;
+const SETTLED_DAYS = 45;
+
+const rosters = people => {
+  const out = new Map();
+  for (const p of people) for (const g of p.groups) out.set(g, (out.get(g) || new Set()).add(p.id));
+  return out;
+};
+
+// Only people on a group's roster today are kept, so no visitor or former
+// member is stored. Groups that ended are dropped.
+function trimAttendance(groups, people) {
+  const roster = rosters(people), out = {};
+  for (const [g, members] of roster) {
+    if (groups?.[g]) out[g] = groups[g].map(m => ({ ...m, present: m.present.filter(id => members.has(id)) }));
+  }
+  return out;
+}
+
+// Past meetings of the last year and who was marked present. total counts
+// everyone, visitors included; 0 means no one was marked. With `previous`,
+// meetings older than 45 days that have attendance are not read again.
+async function loadAttendance({ all, groups, people, previous, now = Date.now() }) {
+  const since = new Date(now - ATTENDANCE_DAYS * DAY).toISOString();
+  const settled = now - SETTLED_DAYS * DAY;
+  const out = {};
+  for (const g of groups) {
+    const known = new Map((previous?.[g.id] || []).map(m => [m.id, m]));
+    const events = (await all(`groups/v2/groups/${g.id}/events?per_page=100&where[starts_at][gte]=${since}`)).data
+      .filter(e => !e.attributes.canceled && e.attributes.starts_at >= since && Date.parse(e.attributes.starts_at) <= now);
+    out[g.id] = [];
+    for (const e of events) {
+      const at = e.attributes.starts_at, old = known.get(e.id);
+      if (old?.total && old.at === at && Date.parse(at) < settled) { out[g.id].push(old); continue; }
+      const marked = (await all(`groups/v2/events/${e.id}/attendances?per_page=100`)).data.filter(a => a.attributes.attended);
+      out[g.id].push({ id: e.id, at, total: marked.length, present: marked.map(a => a.relationships?.person?.data?.id).filter(Boolean) });
+    }
+    out[g.id].sort((a, b) => b.at.localeCompare(a.at));
+  }
+  return { since, groups: trimAttendance(out, people) };
+}
+
+// ── What changed (COH-022) ───────────────────────────────────────────────────
+// Planning Center keeps no record of who left, so each sync is compared with
+// the one before. Joins are not listed: `joined` already has them.
+function diffSnapshots(before, after, at) {
+  const out = [];
+  const had = new Map(before.groups.map(g => [g.id, g.name])), has = new Map(after.groups.map(g => [g.id, g.name]));
+  const size = (s, id) => s.people.filter(p => p.groups.includes(id)).length;
+  for (const [id, name] of has) if (!had.has(id)) out.push({ at, type: 'group_on', group: id, groupName: name, count: size(after, id) });
+  for (const [id, name] of had) if (!has.has(id)) out.push({ at, type: 'group_off', group: id, groupName: name, count: size(before, id) });
+  const was = new Map(before.people.map(p => [p.id, p])), is = new Map(after.people.map(p => [p.id, p]));
+  for (const id of new Set([...was.keys(), ...is.keys()])) {
+    const a = was.get(id), b = is.get(id);
+    const who = { at, person: id, name: (b && !b.missing ? b : a || b).name };
+    for (const g of a?.groups || []) {
+      if (!has.has(g)) continue;
+      const where = { group: g, groupName: has.get(g) };
+      if (!b?.groups.includes(g)) { out.push({ ...who, type: 'left', ...where, joined: a.joined?.[g] || null }); continue; }
+      if (a.missing || b.missing) continue;
+      const led = a.leads.includes(g), leads = b.leads.includes(g);
+      if (led !== leads) out.push({ ...who, type: leads ? 'leader_on' : 'leader_off', ...where });
+    }
+    if (!!a?.attendee !== !!b?.attendee) out.push({ ...who, type: b?.attendee ? 'list_on' : 'list_off' });
+  }
+  return out;
+}
+
 // Adds lat/lng, or the reason a person is not on the map.
 async function placePeople(snapshot, geocodeImpl = geocode) {
   const parsed = snapshot.people.map(p => (p.missing ? { reason: 'Record not found' } : classifyAddress(p.address)));
@@ -195,4 +268,4 @@ async function placePeople(snapshot, geocodeImpl = geocode) {
   return { ...snapshot, people };
 }
 
-module.exports = { makeClient, classifyAddress, acceptMatch, geocode, assemble, loadSmallGroups, placePeople };
+module.exports = { makeClient, classifyAddress, acceptMatch, geocode, assemble, loadSmallGroups, placePeople, loadAttendance, trimAttendance, diffSnapshots };
