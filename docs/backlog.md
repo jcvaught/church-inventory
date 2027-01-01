@@ -13,8 +13,9 @@ re-rank it with John before starting #2.
 0b. **Inventory Hub: quantities, room + spot, then import FXCC's sheet (COH-020)**: **Batches A to D shipped 2026-12-31** (spots, search, renames;
    uncounted supplies, ministry renames; quantities and partial borrowing; reservations and bundles by quantity; see CHANGELOG): `docs/COH-020-INVENTORY-QUANTITIES-IMPORT-PLAN-2026-12-31.md`. Next is Batch E, the import
    (preview first; writing needs John's yes). Gemini review of D owed: its quota resets about 2027-01-03.
-0c. **Small groups hub with maps** (owner request, 2026-12-31): high priority. John will explain more later;
-   no scope, spec or start date yet. Get the details from John before planning or building.
+0c. **Small groups hub with maps** (owner request, 2026-12-31): high priority. Scoped with John 2026-12-31, not built:
+   `docs/SMALL-GROUPS-HUB-PLAN-2026-12-31.md`. Next is Phase 1. Waiting on auto-refresh for the attendee list in Planning Center
+   (does not block building).
 0. **Codex review owed on the AI-summary opt-in** (`164fe35`, privacy work, shipped 2026-12-23 without one): start at
    `functions/lib/aiConsent.js`, its two callers, and `AiPrivacyNotice.jsx`. The email wording commit (`a37d7b4`) also had none.
 1. ~~**Review the wording of every remaining email**~~ ✅ 2026-12-23 (see CHANGELOG). Privacy and Terms now name
