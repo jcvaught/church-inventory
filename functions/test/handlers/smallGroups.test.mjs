@@ -38,13 +38,13 @@ test('publishes one snapshot, frees the lock, and stores no street address', asy
   assert.ok(!/oak/i.test(JSON.stringify([cur, r, cache.map(d => [d.id, d.data()])])));
 });
 
-test('attendance failing does not hold up the map; the last good one stays, without anyone who left', async () => {
+test('attendance failing does not hold up the map; the last good one stays', async () => {
   await run();
   const r = await run({ attend: async () => { throw new Error('small-groups: Planning Center returned 500'); }, load: async () => { const d = data(); d.people[1].groups = []; return d; } });
   assert.equal(r.attendance, false);
   assert.equal((await get('smallGroups/status')).attendance, false);
   assert.equal((await get('smallGroups/status')).ok, true);
-  assert.deepEqual((await get('smallGroups/attendance')).groups[7][0].present, ['0']);
+  assert.deepEqual((await get('smallGroups/attendance')).groups[7][0].present, ['0', '1']);
   await run();
   assert.equal((await get('smallGroups/status')).attendance, true);
 });

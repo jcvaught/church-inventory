@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { personRows, sortRows, groupRows, changesSince } from '../../src/lib/smallGroupsAttendance.js';
+import { personRows, sortRows, alsoCame, groupRows, changesSince } from '../../src/lib/smallGroupsAttendance.js';
 const { assemble, loadAttendance, diffSnapshots } = createRequire(import.meta.url)('../lib/smallGroups.js');
 
 const D = d => `2026-${d}T20:00:00Z`;
@@ -30,6 +30,19 @@ test('opens by name; sorting by last came puts nothing-to-count last either way'
   assert.equal(sortRows(rows).map(r => r.id).join(''), '1234');
   assert.equal(sortRows(rows, 'last').map(r => r.id).join(''), '3124');
   assert.equal(sortRows(rows, 'last', true).map(r => r.id).join(''), '1234');
+});
+
+test('names sort by last name; present sorts by share, with nothing to count last', () => {
+  const r = (name, lastName, present, of) => ({ name, lastName, groupName: '', present, of, counted: of });
+  const rows = [r('Amy Zed', 'Zed', 1, 4), r('Zoe Ash', 'Ash', 0, 0), r('Bo Moss', 'Moss', 2, 2)];
+  assert.deepEqual(sortRows(rows).map(x => x.lastName), ['Ash', 'Moss', 'Zed']);
+  assert.deepEqual(sortRows(rows, 'present').map(x => x.lastName), ['Zed', 'Moss', 'Ash']);
+  assert.deepEqual(sortRows(rows, 'present', true).map(x => x.lastName), ['Moss', 'Zed', 'Ash']);
+});
+
+test('also came: anyone marked who is not on that roster now, with dates', () => {
+  const a = { names: { v: { first: 'Vi', last: 'Sitor' } }, groups: { g1: [{ at: D('11-01'), total: 3, present: ['1', 'v', '5'], guests: ['v'] }, { at: D('10-01'), total: 1, present: ['v'], guests: ['v'] }, { at: D('02-01'), total: 1, present: ['gone'] }] } };
+  assert.deepEqual(alsoCame(data, a, 'g1', D('09-01')).map(r => [r.name, r.visitor, r.dates.length]), [['P5', false, 1], ['Vi Sitor', true, 2]]);
 });
 
 test('group facts', () => {
@@ -64,19 +77,20 @@ test('changes since a date: joins from Planning Center, the rest from the log', 
   assert.equal(changesSince(data, null, D('01-02')).left.length, 0);
 });
 
-test('reading attendance: canceled and future meetings skipped, no visitor kept, settled meetings reused', async () => {
+test('reading attendance: canceled and future meetings skipped, only names kept, settled meetings reused', async () => {
   const now = Date.parse(D('12-31')), asked = [];
-  const ev = (id, at, canceled = false) => ({ id, attributes: { starts_at: at, canceled } });
-  const mark = (id, attended = true) => ({ attributes: { attended }, relationships: { person: { data: { id } } } });
+  const ev = (id, at, canceled = false) => ({ id, attributes: { starts_at: at, canceled, visitors_count: 3 } });
+  const mark = (id, attended = true) => ({ attributes: { attended, role: id === 'v' ? 'visitor' : 'member' }, relationships: { person: { data: { id } } } });
   const all = async path => {
     asked.push(path);
-    return { data: path.includes('/attendances') ? [mark('1'), mark('visitor'), mark('3', false)] : [ev('old', D('05-01')), ev('new', D('12-20')), ev('x', D('12-21'), true), ev('later', '2027-02-01T00:00:00Z')] };
+    return { included: [{ type: 'Person', id: 'v', attributes: { first_name: 'Vi', last_name: 'Sitor', phone_numbers: ['555'], email_addresses: ['x'] } }], data: path.includes('/attendances') ? [mark('1'), mark('v'), mark('3', false)] : [ev('old', D('05-01')), ev('new', D('12-20')), ev('x', D('12-21'), true), ev('later', '2027-02-01T00:00:00Z')] };
   };
-  const args = { all, groups: [{ id: 'g1' }], people: data.people, now };
+  const args = { all, groups: [{ id: 'g1' }], now };
   const r = await loadAttendance(args);
-  assert.deepEqual(r.groups.g1.map(m => [m.id, m.total, m.present]), [['new', 2, ['1']], ['old', 2, ['1']]]);
+  assert.deepEqual(r.groups.g1.map(m => [m.id, m.total, m.present, m.guests, m.visitors]), [['new', 2, ['1', 'v'], ['v'], 3], ['old', 2, ['1', 'v'], ['v'], 3]]);
+  assert.deepEqual(r.names, { v: { first: 'Vi', last: 'Sitor' } });
   asked.length = 0;
-  await loadAttendance({ ...args, previous: r.groups });
+  assert.deepEqual(await loadAttendance({ ...args, previous: r }), r);
   assert.deepEqual(asked.filter(p => p.includes('/attendances')).length, 1);
 });
 

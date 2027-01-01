@@ -9,7 +9,7 @@
 // churches/{id}/config/smallGroupsAccess {emails: []}, server only
 // churches/{id}/config/smallGroupsSync   settings and lock, server only
 const { createHash, randomUUID } = require('node:crypto');
-const { makeClient, loadSmallGroups, placePeople, geocode, loadAttendance, trimAttendance, diffSnapshots } = require('./smallGroups');
+const { makeClient, loadSmallGroups, placePeople, geocode, loadAttendance, diffSnapshots } = require('./smallGroups');
 
 const LOCK_MS = 10 * 60 * 1000;
 const RETRY_MISS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -136,7 +136,7 @@ async function syncSmallGroups(db, FieldValue, { churchId, appId, secret, source
     let attendance = null;
     try {
       const old = source === 'refresh' ? (await db.doc(p.attendance).get()).data() : null;
-      attendance = await attend({ all, groups: placed.groups, people: placed.people, previous: old?.groups, now });
+      attendance = await attend({ all, groups: placed.groups, previous: old, now });
       if (tooLarge(attendance)) throw new Error('small-groups: attendance too large');
     } catch (err) {
       attendance = null;
@@ -146,7 +146,6 @@ async function syncSmallGroups(db, FieldValue, { churchId, appId, secret, source
       const lock = await tx.get(syncRef);
       const prevSnap = await tx.get(db.doc(p.current));
       const log = (await tx.get(db.doc(p.changes))).data();
-      const oldAttendance = (await tx.get(db.doc(p.attendance))).data();
       if (lock.get('runId') !== runId) throw new BusyError();
       const previous = prevSnap.exists ? prevSnap.data() : null;
       const no = refusal(previous?.counts, counts);
@@ -162,7 +161,6 @@ async function syncSmallGroups(db, FieldValue, { churchId, appId, secret, source
       while (tooLarge(changes)) changes.entries.splice(0, 100);
       tx.set(db.doc(p.changes), changes);
       if (attendance) tx.set(db.doc(p.attendance), { ...attendance, updatedAt: FieldValue.serverTimestamp() });
-      else if (oldAttendance) tx.update(db.doc(p.attendance), { groups: trimAttendance(oldAttendance.groups, doc.people) });
       tx.set(db.doc(p.status), { ok: true, source, outage, attendance: !!attendance, at: FieldValue.serverTimestamp() });
       tx.update(syncRef, { runId: null, lockedAt: 0 });
     });

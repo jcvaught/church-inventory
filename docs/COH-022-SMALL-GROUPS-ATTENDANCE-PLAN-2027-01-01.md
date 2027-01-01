@@ -23,15 +23,16 @@ Left out, not approved: follow-up list, leader check-ins, elder summary, new-peo
 
 1. **Join dates.** `assemble` adds `joined: {groupId: ISO}` to each enrolled person in the snapshot.
 2. **Attendance document**, `smallGroups/attendance`:
-   `{since, updatedAt, groups: {groupId: [{id, at, total, present: [personId]}]}}`.
-   Past, not canceled meetings of the last 365 days. `total` counts everyone marked present;
-   `present` keeps only people on today's roster, so no visitor or former member is stored.
+   `{since, updatedAt, names: {personId: {first, last}}, groups: {groupId: [{id, at, total, visitors, present: [personId], guests: [personId]}]}}`.
+   Past, not canceled meetings of the last 365 days. `present` is everyone marked, on today's roster or
+   not (owner approved 2027-01-01); `guests` were marked as visitors. `visitors` is the leader's bare
+   count, with no names. Only names are kept; the contact details Planning Center sends are dropped.
    `total: 0` means no one was marked present: Planning Center does not say whether the meeting
    did not happen or the leader recorded nothing, so the page says "none marked" and never counts it.
    - Nightly reads every meeting. "Update now" reuses stored meetings older than 45 days that have
      attendance, so it stays quick.
    - Attendance is read after the map data. If it fails, the map still publishes, the old attendance
-     stays (still trimmed to today's roster), and `status.attendance` is `false`, which the page says plainly.
+     stays, and `status.attendance` is `false`, which the page says plainly.
 3. **Changes document**, `smallGroups/changes`: `{since, entries: [...]}`. In the publish transaction,
    the new snapshot is compared with the one it replaces. Entry types: `left`, `leader_on`,
    `leader_off`, `list_on`, `list_off` (attendee list), `group_on`, `group_off`, `group_empty`. Fields: `at`, `type`,
@@ -58,11 +59,14 @@ filters survive.
 - Groups table, alphabetical: members, last recorded meeting, meetings recorded out of meetings on the
   calendar, average present.
 - Choose a group, or everyone. People table, one row per person per group: name (link to Planning Center), group, joined, last came,
-  "present 4 of 9". Person, group, joined and last came sort; it opens by name.
-  "Present" does not sort: that was not approved and would be close to a score.
+  "present 4 of 9". Person, group, joined, last came and present (by share) sort; it opens by last name.
+  ("Present" was first left unsortable on Claude's judgment, not the owner's; owner approved it 2027-01-01.)
 - "Of 9" counts recorded meetings since the person joined, plus any they attended before that. Unrecorded
   meetings never count against anyone. Nobody counted yet reads "no recorded meetings since joining".
-- For one group, its meetings by date: number present, or "none marked".
+- For one group, **Also came**: people marked present who are not on the roster now, how they were marked,
+  and the dates. Measured 2027-01-01: 29 people in a year, nearly all members at the time; visitors
+  are almost always a bare count (about 165), shown per meeting.
+- For one group, its meetings by date: number marked present, or "none marked", and visitors counted.
 - A standing line: this is only what leaders recorded, and absence here does not say why.
 
 **Changes.** "Since" date, default 30 days ago. Joined, left, leader changes, groups started or ended, added
@@ -82,7 +86,7 @@ the new field and documents.
 
 - Unit: counting since joining, unrecorded and canceled meetings, two groups, sorting, diff of every entry type.
 - Handlers: attendance failure still publishes the map and keeps old attendance; refused snapshot writes no
-  changes; no visitor ID stored; reuse of older meetings; expiry.
+  changes; reuse of older meetings; expiry.
 - Rules: listed person reads both; everyone else is refused.
 - Live totals agree with the 2027-01-01 measurements.
 - Codex reviewed this plan 2027-01-01; its findings are folded in above.

@@ -142,7 +142,7 @@ function assemble({ groups, memberships, attendeeIds, people, households, addres
     const contact = hh && byId.get(String(primaryContact.get(hh)));
     const own = ownAddress(p);
     out.push({
-      id, name: p.attributes.name, child: !!p.attributes.child,
+      id, name: p.attributes.name, last: p.attributes.last_name || '', child: !!p.attributes.child,
       membership: p.attributes.membership || 'Not set',
       attendee: attendee.has(id),
       groups: [...(groupsOf.get(id)?.keys() || [])],
@@ -191,43 +191,36 @@ const DAY = 24 * 60 * 60 * 1000;
 const ATTENDANCE_DAYS = 365;
 const SETTLED_DAYS = 45;
 
-const rosters = people => {
-  const out = new Map();
-  for (const p of people) for (const g of p.groups) out.set(g, (out.get(g) || new Set()).add(p.id));
-  return out;
-};
-
-// Only people on a group's roster today are kept, so no visitor or former
-// member is stored. Groups that ended are dropped.
-function trimAttendance(groups, people) {
-  const roster = rosters(people), out = {};
-  for (const [g, members] of roster) {
-    if (groups?.[g]) out[g] = groups[g].map(m => ({ ...m, present: m.present.filter(id => members.has(id)) }));
-  }
-  return out;
-}
-
-// Past meetings of the last year and who was marked present. total counts
-// everyone, visitors included; 0 means no one was marked. With `previous`,
-// meetings older than 45 days that have attendance are not read again.
-async function loadAttendance({ all, groups, people, previous, now = Date.now() }) {
+// Past meetings of the last year and who was marked present, whether or not they
+// are on the roster now. total 0 means no one was marked. `guests` were marked as
+// visitors; `visitors` is a bare count the leader typed. Of each person only the
+// name is kept: Planning Center also sends contact details, which are dropped.
+// With `previous`, meetings older than 45 days that have attendance are not read again.
+async function loadAttendance({ all, groups, previous, now = Date.now() }) {
   const since = new Date(now - ATTENDANCE_DAYS * DAY).toISOString();
   const settled = now - SETTLED_DAYS * DAY;
-  const out = {};
+  const out = {}, seen = new Map(), names = {};
   for (const g of groups) {
-    const known = new Map((previous?.[g.id] || []).map(m => [m.id, m]));
+    const known = new Map((previous?.groups?.[g.id] || []).map(m => [m.id, m]));
     const events = (await all(`groups/v2/groups/${g.id}/events?per_page=100&where[starts_at][gte]=${since}`)).data
       .filter(e => !e.attributes.canceled && e.attributes.starts_at >= since && Date.parse(e.attributes.starts_at) <= now);
     out[g.id] = [];
     for (const e of events) {
-      const at = e.attributes.starts_at, old = known.get(e.id);
-      if (old?.total && old.at === at && Date.parse(at) < settled) { out[g.id].push(old); continue; }
-      const marked = (await all(`groups/v2/events/${e.id}/attendances?per_page=100`)).data.filter(a => a.attributes.attended);
-      out[g.id].push({ id: e.id, at, total: marked.length, present: marked.map(a => a.relationships?.person?.data?.id).filter(Boolean) });
+      const at = e.attributes.starts_at, visitors = e.attributes.visitors_count || 0, old = known.get(e.id);
+      if (old?.total && old.at === at && Date.parse(at) < settled) { out[g.id].push({ ...old, visitors }); continue; }
+      const r = await all(`groups/v2/events/${e.id}/attendances?per_page=100&include=person`);
+      for (const x of r.included || []) if (x.type === 'Person') seen.set(x.id, { first: x.attributes.first_name || '', last: x.attributes.last_name || '' });
+      const marked = r.data.filter(a => a.attributes.attended);
+      const ids = list => list.map(a => a.relationships?.person?.data?.id).filter(Boolean);
+      out[g.id].push({ id: e.id, at, visitors, total: marked.length, present: ids(marked), guests: ids(marked.filter(a => a.attributes.role === 'visitor')) });
     }
     out[g.id].sort((a, b) => b.at.localeCompare(a.at));
   }
-  return { since, groups: trimAttendance(out, people) };
+  for (const id of new Set(Object.values(out).flat().flatMap(m => m.present))) {
+    const n = seen.get(id) || previous?.names?.[id];
+    if (n) names[id] = n;
+  }
+  return { since, groups: out, names };
 }
 
 // ── What changed (COH-022) ───────────────────────────────────────────────────
@@ -246,7 +239,8 @@ function diffSnapshots(before, after, at) {
   const was = new Map(before.people.map(p => [p.id, p])), is = new Map(after.people.map(p => [p.id, p]));
   for (const id of new Set([...was.keys(), ...is.keys()])) {
     const a = was.get(id), b = is.get(id);
-    const who = { at, person: id, name: (b && !b.missing ? b : a || b).name };
+    const known = b && !b.missing ? b : a || b;
+    const who = { at, person: id, name: known.name, lastName: known.last || '' };
     for (const g of a?.groups || []) {
       if (!has.has(g) || emptied.has(g)) continue;
       const where = { group: g, groupName: has.get(g) };
@@ -272,4 +266,4 @@ async function placePeople(snapshot, geocodeImpl = geocode) {
   return { ...snapshot, people };
 }
 
-module.exports = { makeClient, classifyAddress, acceptMatch, geocode, assemble, loadSmallGroups, placePeople, loadAttendance, trimAttendance, diffSnapshots };
+module.exports = { makeClient, classifyAddress, acceptMatch, geocode, assemble, loadSmallGroups, placePeople, loadAttendance, diffSnapshots };

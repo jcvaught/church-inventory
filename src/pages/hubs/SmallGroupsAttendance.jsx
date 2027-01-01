@@ -1,9 +1,9 @@
 // Small Groups Hub, Attendance tab (COH-022). Facts only: no flags, scores or
-// "low" colors, and it opens by name. Names are never put in aria-label or title.
+// "low" colors, and it opens by last name. Names are never put in aria-label or title.
 import { useMemo, useState } from 'react';
 import { B, inp } from '../../components/brand/tokens.js';
 import { useSmallGroupsDoc } from '../../hooks/useSmallGroupsDoc.js';
-import { daysAgo, groupRows, personRows, sortRows } from '../../lib/smallGroupsAttendance.js';
+import { alsoCame, daysAgo, groupRows, personRows, sortRows } from '../../lib/smallGroupsAttendance.js';
 import { Btn, PersonLink, Row, Table, card, day, heading, muted } from './smallGroupsParts.jsx';
 
 const PERIODS = [['91', 'Last 3 months'], ['182', 'Last 6 months'], ['365', 'Last 12 months']];
@@ -28,6 +28,7 @@ export function SmallGroupsAttendance({ churchId, data, failedLast }) {
   const choose = (id) => { setGroup(id); setSort(BY_NAME); };
   const chosen = groups.find(g => g.id === group);
   const meetings = chosen ? (attendance.groups?.[group] || []).filter(m => m.at >= from) : [];
+  const others = chosen ? alsoCame(data, attendance, group, from) : [];
   const select = { ...inp, minHeight: 42, padding: '8px 10px', width: 'auto' };
   const lastCame = (r) => (r.last ? day(r.last) : r.counted ? (r.joined > attendance.since ? 'Not since joining' : 'Not in the last 12 months') : 'No recorded meetings since joining');
 
@@ -44,7 +45,7 @@ export function SmallGroupsAttendance({ churchId, data, failedLast }) {
       </label>
 
       <h3 style={heading}>Groups</h3>
-      <Table columns={[['Group'], ['Members'], ['Last marked'], ['Meetings marked'], ['Average present']]}>
+      <Table columns={[['Group'], ['Members'], ['Last marked'], ['Meetings marked'], ['Average marked present']]}>
         {groups.map(g => <Row key={g.id} cells={[
           <Btn key="b" on={group === g.id} onClick={() => choose(g.id)}>{g.name}</Btn>,
           g.members, g.last ? day(g.last) : 'Not in the last 12 months', `${g.recorded} of ${g.meetings}`, g.average === null ? '' : g.average.toFixed(1),
@@ -60,7 +61,7 @@ export function SmallGroupsAttendance({ churchId, data, failedLast }) {
               <option value="adult">Adults</option><option value="child">Children</option><option value="">Adults and children</option>
             </select>
           </label>
-          <Table sort={sort} onSort={setSort} columns={[['Person', 'name'], ...(chosen ? [] : [['Group', 'group']]), ['Joined', 'joined'], ['Last came', 'last'], ['Present']]}>
+          <Table sort={sort} onSort={setSort} columns={[['Person', 'name'], ...(chosen ? [] : [['Group', 'group']]), ['Joined', 'joined'], ['Last came', 'last'], ['Present', 'present']]}>
             {rows.map(r => <Row key={r.key} cells={[
               <span key="n"><PersonLink id={r.id}>{r.name}</PersonLink>{r.leader ? ' (leader)' : ''}{r.child ? ' (child)' : ''}</span>,
               ...(chosen ? [] : [r.groupName]),
@@ -69,10 +70,15 @@ export function SmallGroupsAttendance({ churchId, data, failedLast }) {
           </Table>
           {!rows.length && <p style={muted}>No one to show.</p>}
           {chosen && <>
+            <h3 style={heading}>Also came ({others.length})</h3>
+            <p style={{ ...muted, marginBottom: 6 }}>Marked present in this period, but not on the group&apos;s roster now. Includes children.</p>
+            {others.length > 0 && <Table columns={[['Person'], ['Marked as'], ['Dates']]}>
+              {others.map(r => <Row key={r.id} cells={[<PersonLink key="n" id={r.id}>{r.name}</PersonLink>, r.visitor ? 'Visitor' : 'Member at the time', r.dates.map(day).join('; ')]} />)}
+            </Table>}
             <h3 style={heading}>Meetings</h3>
             {!meetings.length && <p style={muted}>No meetings on the calendar in this period.</p>}
-            {meetings.length > 0 && <Table columns={[['Date'], ['Present, visitors included']]}>
-              {meetings.map(m => <Row key={m.id} cells={[day(m.at), m.total || 'None marked']} />)}
+            {meetings.length > 0 && <Table columns={[['Date'], ['Marked present'], ['Visitors counted, not named']]}>
+              {meetings.map(m => <Row key={m.id} cells={[day(m.at), m.total || 'None marked', m.visitors || '']} />)}
             </Table>}
           </>}
         </div>
